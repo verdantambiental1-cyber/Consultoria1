@@ -90,13 +90,16 @@ export function alertAuthorizedForCompany(alert:Record<string,any>,target:Record
   if(alert.company_id!==companyId||target.company_id!==companyId||member.company_id!==companyId)return false;
   return visible({unitIds:member.unit_ids??[]} as any,target.unit_id)&&(!member.modules?.length||member.modules.includes(alert.target_type==="document"?"documents":moduleFor(target.kind)));
 }
-export async function enqueueNotification(alert:Record<string,any>,target:Record<string,any>,key:string,test=false) {
+export function notificationIdempotencyKey(key:string,recipient:string) {
+  return `${key}:${recipient.trim().toLowerCase()}`;
+}
+export async function enqueueNotification(alert:Record<string,any>,target:Record<string,any>,key:string,test=false,recipientOverride?:string[]) {
   const due=String(target.expires_at??target.due_date??"").slice(0,10);
   const title=target.name??target.title;
-  for(const recipient of alert.recipients) {
+  for(const recipient of recipientOverride??alert.recipients) {
     const result=await pool.query(`INSERT INTO vc_notifications(company_id,alert_id,unit_id,target_title,recipient,cc,subject,body,idempotency_key)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(idempotency_key) DO NOTHING RETURNING id`,
-      [alert.company_id,alert.id,target.unit_id,title,recipient,JSON.stringify(alert.cc),`${test?"[TESTE] ":""}${alert.subject||`VERDANT CONTROL — ${title}`}`,`${test?"Este é um envio de teste solicitado na plataforma.\n\n":""}${alert.message||"Um prazo ambiental requer sua atenção."}\n\nRegistro: ${title}\nPrazo: ${due||"não informado"}\nResponsável: ${alert.responsible||target.responsible||"não informado"}\n\nConsulte os documentos e valide as informações na plataforma.`,`${key}:${recipient}`]);
+      [alert.company_id,alert.id,target.unit_id,title,recipient,JSON.stringify(test?[]:alert.cc),`${test?"[TESTE] ":""}${alert.subject||`VERDANT CONTROL — ${title}`}`,`${test?"Este é um envio de teste solicitado na plataforma.\n\n":""}${alert.message||"Um prazo ambiental requer sua atenção."}\n\nRegistro: ${title}\nPrazo: ${due||"não informado"}\nResponsável: ${alert.responsible||target.responsible||"não informado"}\n\nConsulte os documentos e valide as informações na plataforma.`,notificationIdempotencyKey(key,recipient)]);
     if(result.rows[0])await pool.query("INSERT INTO vc_jobs(company_id,kind,entity_id) VALUES($1,'email',$2)",[alert.company_id,result.rows[0].id]);
   }
 }
@@ -111,20 +114,21 @@ router.post("/:companyId/alerts",async(req,res)=>{
   const a=await access(req);const d=SaveControlAlertBody.parse(req.body);allowed(a,d.targetType==="document"?"documents":"obligations",true);
   const target=await alertTarget(a,{target_type:d.targetType,target_id:d.targetId});
   if(!target.expires_at&&!target.due_date)fail(400,"Informe o vencimento do documento ou registro antes de configurar alertas.");
-  if(d.id){const old=await pool.query("SELECT * FROM vc_alerts WHERE id=$1 AND company_id=$2",[uuid.parse(d.id),a.companyId]);if(!old.rows[0])fail(404,"Alerta não encontrado.");await alertTarget(a,old.rows[0]);}
+  if(d.id){const old=await pool.query("SELECT * FROM vc_alerts WHERE id=$1 AND company_id=$2",[uuid.parse(d.id),a.companyId]);if(!old.rows[0])fail(404,"Alerta não encontrado.");await alertTarget(a,old.rows[0]);if(old.rows[0].target_type!==d.targetType||old.rows[0].target_id!==d.targetId)fail(409,"Não é possível mover um alerta para outro alvo.");}
   const r=await pool.query(`INSERT INTO vc_alerts(id,company_id,target_type,target_id,offsets,recipients,cc,frequency,responsible,subject,message,enabled,created_by)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-    ON CONFLICT(id) DO UPDATE SET offsets=EXCLUDED.offsets,recipients=EXCLUDED.recipients,cc=EXCLUDED.cc,frequency=EXCLUDED.frequency,responsible=EXCLUDED.responsible,subject=EXCLUDED.subject,message=EXCLUDED.message,enabled=EXCLUDED.enabled WHERE vc_alerts.company_id=EXCLUDED.company_id AND vc_alerts.target_id=EXCLUDED.target_id AND vc_alerts.target_type=EXCLUDED.target_type RETURNING *`,
-    [d.id??randomUUID(),a.companyId,d.targetType,d.targetId,JSON.stringify([...new Set(d.offsets)]),JSON.stringify([...new Set(d.recipients.map(x=>x.toLowerCase()))]),JSON.stringify(d.cc??[]),d.frequency??"once",d.responsible??"",d.subject??"",d.message??"",d.enabled??true,a.userId]);
+    ON CONFLICT(company_id,target_type,target_id) DO UPDATE SET offsets=EXCLUDED.offsets,recipients=EXCLUDED.recipients,cc=EXCLUDED.cc,frequency=EXCLUDED.frequency,responsible=EXCLUDED.responsible,subject=EXCLUDED.subject,message=EXCLUDED.message,enabled=EXCLUDED.enabled WHERE $14::uuid IS NULL OR vc_alerts.id=EXCLUDED.id RETURNING *`,
+    [d.id??randomUUID(),a.companyId,d.targetType,d.targetId,JSON.stringify([...new Set(d.offsets)]),JSON.stringify([...new Set(d.recipients.map(x=>x.toLowerCase()))]),JSON.stringify([...new Set((d.cc??[]).map(x=>x.toLowerCase()))]),d.frequency??"once",d.responsible??"",d.subject??"",d.message??"",d.enabled??true,a.userId,d.id??null]);
   if(!r.rows[0])fail(409,"Não é possível alterar o alvo de um alerta existente.");
   await audit(a,"Configurou alerta",target.name??target.title,target.unit_id,"documents");
   res.status(201).json(SaveControlAlertResponse.parse(row(r.rows[0])));
 });
 router.post("/:companyId/alerts/:id/test",async(req,res)=>{
   const a=await access(req);allowed(a,"documents",true);const r=await pool.query("SELECT * FROM vc_alerts WHERE id=$1 AND company_id=$2",[uuid.parse(req.params.id),a.companyId]);if(!r.rows[0])fail(404,"Alerta não encontrado.");
-  const target=await alertTarget(a,r.rows[0]);
-  await enqueueNotification(r.rows[0],target,`test:${randomUUID()}`,true);
-  await audit(a,"Solicitou envio real de teste",target.name??target.title,target.unit_id,"documents");res.status(202).json({message:"Teste real enfileirado. O resultado do provedor aparecerá no histórico."});
+  const alert=r.rows[0];if(!alertEnabled(alert))fail(409,"Ative a regra antes de solicitar um teste.");
+  const target=await alertTarget(a,alert);
+  await enqueueNotification(alert,target,`test:${randomUUID()}`,true,[a.email]);
+  await audit(a,"Solicitou envio real de teste",target.name??target.title,target.unit_id,"documents");res.status(202).json({message:`Teste real enfileirado somente para ${a.email}. A fila não confirma aceitação pelo provedor nem entrega na caixa postal; consulte o histórico para ver o resultado.`});
 });
 router.get("/:companyId/notifications",async(req,res)=>{
   const a=await access(req);allowed(a,"documents");

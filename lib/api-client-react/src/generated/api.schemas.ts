@@ -239,10 +239,23 @@ export type ControlAlert = AlertInput & {
   companyId: string;
 };
 
+export interface ControlNotificationAttempt {
+  attemptNumber: number;
+  recipient: string;
+  cc: string[];
+  status: 'sending' | 'accepted' | 'failed' | 'blocked' | 'unknown';
+  providerId?: string | null;
+  error?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
 export interface ControlNotification {
   id: string;
   targetTitle: string;
   recipient: string;
+  cc: string[];
+  subject: string;
   status: string;
   /** @nullable */
   providerId?: string | null;
@@ -251,6 +264,7 @@ export interface ControlNotification {
   /** @nullable */
   sentAt?: string | null;
   createdAt: string;
+  attempts: ControlNotificationAttempt[];
 }
 
 export type MemberInputRole = typeof MemberInputRole[keyof typeof MemberInputRole];

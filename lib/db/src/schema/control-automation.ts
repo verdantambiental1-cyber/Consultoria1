@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, jsonb, timestamp, integer, boolean, index } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, jsonb, timestamp, integer, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { controlCompanies } from "./control-companies";
 
 export const controlAlerts = pgTable("vc_alerts", {
@@ -16,7 +16,7 @@ export const controlAlerts = pgTable("vc_alerts", {
   enabled: boolean("enabled").notNull().default(true),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, t => [uniqueIndex("vc_alert_target_unique").on(t.companyId, t.targetType, t.targetId)]);
 export const controlNotifications = pgTable("vc_notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
   companyId: uuid("company_id").notNull().references(() => controlCompanies.id),

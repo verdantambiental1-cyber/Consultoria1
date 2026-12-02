@@ -820,11 +820,23 @@ export const ListControlNotificationsResponseItem = zod.object({
   "id": zod.string(),
   "targetTitle": zod.string(),
   "recipient": zod.string(),
+  "cc": zod.array(zod.string().email()),
+  "subject": zod.string(),
   "status": zod.string(),
   "providerId": zod.string().nullish(),
   "error": zod.string().nullish(),
   "sentAt": zod.string().nullish(),
-  "createdAt": zod.string()
+  "createdAt": zod.string(),
+  "attempts": zod.array(zod.object({
+    "attemptNumber": zod.number().int().min(1),
+    "recipient": zod.string().email(),
+    "cc": zod.array(zod.string().email()),
+    "status": zod.enum(["sending", "accepted", "failed", "blocked", "unknown"]),
+    "providerId": zod.string().nullish(),
+    "error": zod.string().nullish(),
+    "startedAt": zod.string(),
+    "finishedAt": zod.string().nullish()
+  }))
 })
 export const ListControlNotificationsResponse = zod.array(ListControlNotificationsResponseItem)
 

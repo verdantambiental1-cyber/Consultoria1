@@ -11,6 +11,7 @@ import {
   Recycle,
   ShieldCheck,
   ClipboardList,
+  BellRing,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { Logo } from "@/components/site/primitives";
@@ -18,6 +19,7 @@ import { usePlatform } from "@/platform/context";
 
 const navigation = [
   { href: "/controle/documentos", label: "Documentos", icon: FileText },
+  { href: "/controle/alertas", label: "Alertas", icon: BellRing },
   { href: "/controle/licencas", label: "Licenças", icon: FileCheck2 },
   { href: "/controle/condicionantes", label: "Condicionantes", icon: ListChecks },
   { href: "/controle/obrigacoes", label: "Obrigações", icon: ShieldCheck },

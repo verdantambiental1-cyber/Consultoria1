@@ -46,7 +46,7 @@ export async function integrationStatus(companyId:string){
   if(sender){try{email=await verifiedSender(sender);notice=email?"Envios aceitos pelo provedor ficam registrados; aceitação não comprova entrega na caixa postal.":"O domínio do remetente ainda não está verificado.";}catch{notice="Não foi possível consultar o Resend. Nenhum envio é simulado.";}}
   return GetControlIntegrationsResponse.parse({storage:!!process.env.PRIVATE_OBJECT_DIR,ai:!!process.env.AI_INTEGRATIONS_OPENAI_API_KEY,email,sender,workerLastRun:w.rows[0]?.last_run?.toISOString()??null,notice});
 }
-router.get("/:companyId/integrations",async(req,res)=>{const a=await access(req);allowed(a,"settings",true);res.json(await integrationStatus(a.companyId));});
+router.get("/:companyId/integrations",async(req,res)=>{const a=await access(req);allowed(a,"documents");res.json(await integrationStatus(a.companyId));});
 router.patch("/:companyId/integrations",async(req,res)=>{
   const a=await access(req);allowed(a,"settings",true);const d=UpdateControlIntegrationsBody.parse(req.body);
   if(!await verifiedSender(d.sender))fail(422,"O domínio do remetente precisa estar verificado no Resend.");
