@@ -1,6 +1,6 @@
-import { pool,visible,moduleFor } from "./core";
+import { pool } from "./core";
 import { analyzePDF } from "./intelligence";
-import { enqueueNotification,sendNotification } from "./email";
+import { enqueueNotification,sendNotification,alertEnabled,alertAuthorizedForCompany } from "./email";
 import { logger } from "../lib/logger";
 
 let busy=false;
@@ -15,7 +15,7 @@ export async function scheduleAlerts(now=new Date()) {
       const alerts=await client.query("SELECT * FROM vc_alerts WHERE enabled=true");
       const today=now.toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});const todayMs=Date.parse(today);
       for(const alert of alerts.rows) {
-        if(!await alertStillAuthorized(alert))continue;
+        if(!alertEnabled(alert)||!await alertStillAuthorized(alert,alert.company_id))continue;
         const table=alert.target_type==="document"?"vc_documents":"vc_records";
         const r=await client.query(`SELECT * FROM ${table} WHERE id=$1 AND company_id=$2`,[alert.target_id,alert.company_id]);const target=r.rows[0];
         if(!target||target.archived||["Concluída","Concluído","Cancelada","Cancelado","Rejeitado","Rejeitada","Aguardando validação"].includes(target.status))continue;
@@ -31,13 +31,14 @@ export async function scheduleAlerts(now=new Date()) {
     }finally{await client.query("SELECT pg_advisory_unlock(814271)");}
   }finally{client.release();}
 }
-export async function alertStillAuthorized(alert:Record<string,any>) {
+export async function alertStillAuthorized(alert:Record<string,any>,companyId=String(alert.company_id)) {
   const u=await pool.query("SELECT * FROM vc_users WHERE id=$1",[alert.created_by]);if(!u.rows[0])return false;
+  const table=alert.target_type==="document"?"vc_documents":"vc_records";
+  const r=await pool.query(`SELECT * FROM ${table} WHERE id=$1 AND company_id=$2`,[alert.target_id,companyId]);const target=r.rows[0];
+  if(!target||alert.company_id!==companyId||target.company_id!==companyId)return false;
   if(u.rows[0].platform_admin)return true;
-  const m=await pool.query("SELECT * FROM vc_members WHERE company_id=$1 AND email=$2 AND enabled=true",[alert.company_id,u.rows[0].email]);if(!m.rows[0])return false;
-  const member=m.rows[0];const table=alert.target_type==="document"?"vc_documents":"vc_records";
-  const r=await pool.query(`SELECT * FROM ${table} WHERE id=$1 AND company_id=$2`,[alert.target_id,alert.company_id]);const t=r.rows[0];if(!t)return false;
-  return visible({unitIds:member.unit_ids} as any,t.unit_id)&&(!member.modules.length||member.modules.includes(alert.target_type==="document"?"documents":moduleFor(t.kind)));
+  const m=await pool.query("SELECT * FROM vc_members WHERE company_id=$1 AND email=$2 AND enabled=true",[companyId,u.rows[0].email]);if(!m.rows[0])return false;
+  return alertAuthorizedForCompany(alert,target,m.rows[0],companyId);
 }
 export async function workerTick() {
   if(busy)return;busy=true;
@@ -53,15 +54,21 @@ export async function workerTick() {
         if(job.kind==="analysis")await analyzePDF(job.entity_id,job.company_id);
         else {
           const a=await pool.query("SELECT a.* FROM vc_alerts a JOIN vc_notifications n ON n.alert_id=a.id WHERE n.id=$1 AND n.company_id=$2",[job.entity_id,job.company_id]);
-          if(!a.rows[0]||!await alertStillAuthorized(a.rows[0]))throw Object.assign(new Error("Envio cancelado: autor do alerta não possui mais acesso."),{status:403});
-          await sendNotification(job.entity_id,job.company_id);
+          if(!a.rows[0]||!await alertStillAuthorized(a.rows[0],job.company_id))throw Object.assign(new Error("Envio cancelado: alerta ou alvo não autorizado para esta empresa."),{status:403});
+          if(!alertEnabled(a.rows[0])){
+            const reason="Envio cancelado porque a regra de alerta foi desativada antes do processamento.";
+            await pool.query("UPDATE vc_notifications SET status='cancelled',error=$2 WHERE id=$1 AND status NOT IN ('accepted','sent')",[job.entity_id,reason]);
+            await pool.query("UPDATE vc_jobs SET status='done',lease_until=null,error=$2 WHERE id=$1",[job.id,reason]);
+            return;
+          }
+          await sendNotification(job.entity_id,job.company_id,job.attempts);
         }
         await pool.query("UPDATE vc_jobs SET status='done',lease_until=null,error=null WHERE id=$1",[job.id]);
       }catch(e){
         const error=(e as Error).message.slice(0,600);const terminal=job.attempts>=3||[400,403,404,410,422].includes((e as any).status);
         await pool.query("UPDATE vc_jobs SET status=$2,error=$3,lease_until=null,run_at=now()+interval '2 minutes' WHERE id=$1",[job.id,terminal?"failed":"pending",error]);
         if(job.kind==="analysis")await pool.query("UPDATE vc_documents SET status=$2,error=$3 WHERE id=$1 AND company_id=$4",[job.entity_id,terminal?"Erro na análise":"Processando",error,job.company_id]);
-        else await pool.query("UPDATE vc_notifications SET status=$2,error=$3 WHERE id=$1 AND company_id=$4 AND status<>'sent'",[job.entity_id,terminal?"failed":"queued",error,job.company_id]);
+        else await pool.query("UPDATE vc_notifications SET status=$2,error=$3 WHERE id=$1 AND company_id=$4 AND status NOT IN ('accepted','sent','cancelled')",[job.entity_id,terminal?"failed":"queued",error,job.company_id]);
         logger.warn({kind:job.kind,terminal},"Processamento não concluído; estado registrado para consulta");
       }
     }));

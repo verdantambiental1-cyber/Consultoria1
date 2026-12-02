@@ -21,3 +21,4 @@ export * from "./control-companies";
 export * from "./control-records";
 export * from "./control-documents";
 export * from "./control-automation";
+export * from "./control-notification-attempts";

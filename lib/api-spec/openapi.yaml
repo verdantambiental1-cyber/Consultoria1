@@ -183,6 +183,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DownloadLink" }
+  /control/{companyId}/documents/{id}/view:
+    parameters:
+      - { $ref: "#/components/parameters/CompanyId" }
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      operationId: viewControlDocument
+      responses:
+        "200":
+          description: PDF exibido somente após autorização da empresa
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
   /control/{companyId}/documents/{id}/analyze:
     parameters:
       - { $ref: "#/components/parameters/CompanyId" }
@@ -565,16 +577,37 @@ components:
             companyId: { type: string }
     ControlNotification:
       type: object
-      required: [id, targetTitle, recipient, status, createdAt]
+      required: [id, targetTitle, recipient, cc, subject, status, createdAt, attempts]
       properties:
         id: { type: string }
         targetTitle: { type: string }
         recipient: { type: string }
+        cc:
+          type: array
+          items: { type: string, format: email }
+        subject: { type: string }
         status: { type: string }
         providerId: { type: [string, "null"] }
         error: { type: [string, "null"] }
         sentAt: { type: [string, "null"] }
         createdAt: { type: string }
+        attempts:
+          type: array
+          items: { $ref: "#/components/schemas/ControlNotificationAttempt" }
+    ControlNotificationAttempt:
+      type: object
+      required: [attemptNumber, recipient, cc, status, startedAt, finishedAt]
+      properties:
+        attemptNumber: { type: integer, minimum: 1 }
+        recipient: { type: string, format: email }
+        cc:
+          type: array
+          items: { type: string, format: email }
+        status: { type: string, enum: [sending, accepted, failed, blocked, unknown] }
+        providerId: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+        startedAt: { type: string }
+        finishedAt: { type: [string, "null"] }
     MemberInput:
       type: object
       required: [email, role, unitIds, modules, enabled]

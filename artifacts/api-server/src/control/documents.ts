@@ -79,6 +79,22 @@ router.get("/:companyId/documents/:id/download",async(req,res)=>{
   const data=await response.json() as {signed_url:string};if(!data.signed_url)fail(503,"Link temporário indisponível.");
   await audit(a,"Acessou arquivo",doc.name,doc.unit_id,"documents");res.json({url:data.signed_url});
 });
+router.get("/:companyId/documents/:id/view",async(req,res)=>{
+  const a=await access(req);const doc=await documentById(a,req.params.id as string);
+  if(doc.content_type!=="application/pdf")fail(415,"A visualização no navegador está disponível para arquivos PDF.");
+  if(!process.env.PRIVATE_OBJECT_DIR){res.status(503).json({error:"Armazenamento privado não configurado neste ambiente. A visualização está indisponível."});return;}
+  const file=await storage.getObjectEntityFile(doc.object_path);
+  res.status(200).set({
+    "Content-Type":"application/pdf",
+    "Content-Disposition":`inline; filename*=UTF-8''${encodeURIComponent(doc.filename)}`,
+    "Cache-Control":"private, no-store",
+    "X-Content-Type-Options":"nosniff",
+  });
+  const stream=file.createReadStream();
+  stream.on("error",()=>{if(!res.headersSent)res.status(503).end("Arquivo privado indisponível.");else res.destroy();});
+  stream.pipe(res);
+  await audit(a,"Visualizou documento",doc.name,doc.unit_id,"documents");
+});
 router.post("/:companyId/documents/:id/analyze",async(req,res)=>{
   const a=await access(req);const doc=await documentById(a,req.params.id as string,true);allowed(a,"conditions",true);
   if(doc.content_type!=="application/pdf")fail(400,"A inteligência documental aceita licenças em PDF.");
