@@ -4,6 +4,14 @@ packages:
   - lib/integrations/*
   - scripts
 
+allowBuilds:
+  # Clerk's postinstall is not required for this app; keep it disabled.
+  '@clerk/shared': false
+  # esbuild needs its platform binary for Vite builds.
+  esbuild: true
+
+verifyDepsBeforeRun: false
+
 autoInstallPeers: false
 
 catalog:
