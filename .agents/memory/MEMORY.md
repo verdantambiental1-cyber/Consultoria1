@@ -1,1 +1,2 @@
 - [Escopo real do VERDANT CONTROL](verdant-control-scope.md) — o novo SaaS deve ser operacional, com três critérios comerciais obrigatórios e validação humana.
+- [Plano gradual para Cloudflare](cloudflare-phasing.md) — PDFs ficam no VERDANT CONTROL; esta etapa mantém APIs e worker atuais, e a hospedagem completa na Cloudflare fica para o futuro.
