@@ -39,9 +39,13 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 const runtimeClerkPubKey = document
   .querySelector('meta[name="clerk-publishable-key"]')
   ?.getAttribute("content");
+// A Publishable Key is intentionally public. Keep this fallback so a static
+// Cloudflare Pages build can still initialise Clerk if build/runtime vars are absent.
+const defaultClerkPubKey =
+  "pk_test_Z3VpZGluZy13aGlwcGV0LTMzMjEuY2xlcmsuYWNjb3VudHMuZGV2JA";
 const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || runtimeClerkPubKey || undefined,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || runtimeClerkPubKey || defaultClerkPubKey,
 );
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 
