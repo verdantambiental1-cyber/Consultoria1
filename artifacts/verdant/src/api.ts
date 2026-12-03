@@ -21,6 +21,8 @@ interface D1Database {
 interface Env {
   DB?: D1Database;
   CLERK_SECRET_KEY?: string;
+  CLERK_PUBLISHABLE_KEY?: string;
+  VITE_CLERK_PUBLISHABLE_KEY?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
   RESEND_API_KEY?: string;
 }
@@ -55,7 +57,11 @@ async function clerkUser(userId: string, env: Env): Promise<{ email: string }> {
 }
 
 async function currentUser(request: Request, env: Env): Promise<User> {
-  const clerkClient = createClerkClient({ secretKey: env.CLERK_SECRET_KEY });
+  const publishableKey = env.CLERK_PUBLISHABLE_KEY || env.VITE_CLERK_PUBLISHABLE_KEY;
+  const clerkClient = createClerkClient({
+    secretKey: env.CLERK_SECRET_KEY,
+    publishableKey,
+  });
   const state = await clerkClient.authenticateRequest(request);
   if (!state.isAuthenticated) throw Object.assign(new Error("Entre na plataforma para continuar."), { status: 401 });
   const auth = state.toAuth();
