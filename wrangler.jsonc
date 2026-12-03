@@ -1,0 +1,18 @@
+{
+  "name": "verdant-control",
+  "main": "artifacts/verdant/src/worker.ts",
+  "compatibility_date": "2025-11-18",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./artifacts/verdant/dist/public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    // URL pública do servidor Express (API + proxy do Clerk).
+    // Substitua pelo domínio Node real antes de publicar.
+    "API_ORIGIN": "https://verdant-control.replit.app"
+  }
+}
