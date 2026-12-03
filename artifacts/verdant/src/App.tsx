@@ -36,9 +36,12 @@ import PlatformShell from "@/platform/PlatformShell";
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+const runtimeClerkPubKey = document
+  .querySelector('meta[name="clerk-publishable-key"]')
+  ?.getAttribute("content");
 const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || runtimeClerkPubKey || undefined,
 );
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 
