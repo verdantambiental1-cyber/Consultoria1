@@ -1,121 +1,58 @@
-# Publicação no Cloudflare
+# Publicação autónoma no Cloudflare
 
-Este documento descreve como o VERDANT CONTROL é publicado no Cloudflare e onde
-ficam os dados sensíveis.
+O VERDANT CONTROL deixou de depender do Replit no runtime. O mesmo Cloudflare Worker entrega o frontend React/Vite e responde à API em `/api/*`. A base de dados inicial é Cloudflare D1. O Clerk continua responsável pelo login e o Resend será usado para e-mails numa etapa posterior.
 
-## Arquitetura
+## Arquitetura atual
 
-O site é publicado como um **Cloudflare Worker** que:
+O Worker está definido em `artifacts/verdant/src/worker.ts` e `artifacts/verdant/src/api.ts`. A API valida a sessão do Clerk através do `CLERK_SECRET_KEY`, consulta o e-mail verificado no Clerk e cria o utilizador inicial como administrador quando o e-mail corresponde a `ADMIN_BOOTSTRAP_EMAIL`.
 
-1. entrega o frontend compilado (React + Vite) a partir da pasta
-   `artifacts/verdant/dist/public`;
-2. encaminha todos os pedidos `/api/*` para o servidor Express existente,
-   definido na variável `API_ORIGIN`.
+A migração inicial inclui o núcleo necessário para entrar na área autenticada: health check, `/api/control/me`, criação de empresa, listagem e criação de registos, overview e histórico de atividade. A base D1 começa vazia porque este projeto ainda não tem dados para migrar.
 
-O encaminhamento mantém o browser numa única origem, por isso as cookies de
-sessão do Clerk continuam a ser *first-party* e o proxy do Clerk
-(`/api/__clerk`) continua a funcionar — o Worker envia `X-Forwarded-Host` com o
-domínio público.
+Documentos, processamento de IA e alertas/e-mails estão deliberadamente em standby. Essas rotas não encaminham pedidos para o Replit; devolvem uma resposta explícita de preparação para R2/Resend. A chave da OpenAI não é necessária nesta fase.
 
-O servidor Express **continua a correr num host Node** (hoje o Replit). Ele não
-pode ser executado diretamente num Worker porque depende de módulos exclusivos
-de Node: `pdfkit`, `@napi-rs/canvas`, `@google-cloud/storage`,
-`@replit/connectors-sdk`, `http-proxy-middleware` e `pino`.
+## Configuração manual no Cloudflare
 
-## Ficheiros relevantes
+Na raiz do repositório, crie uma base D1 chamada `verdant-control` e copie o identificador devolvido para `wrangler.jsonc`, substituindo `SUBSTITUIR_COM_ID_D1`:
 
-| Ficheiro | Função |
-| --- | --- |
-| `artifacts/verdant/src/worker.ts` | Worker: serve a SPA e encaminha `/api` |
-| `artifacts/verdant/wrangler.jsonc` | Configuração do Worker, assets e `API_ORIGIN` |
-| `artifacts/verdant/vite.config.ts` | Build sem exigir `PORT`/`BASE_PATH` |
-| `pnpm-workspace.yaml` | Permite o build do `esbuild` em CI |
-
-## Passos de publicação
-
-### 1. Servidor Node acessível
-
-Publique o servidor API (Replit → *Deploy*, ou outro host Node) e copie a URL
-pública, por exemplo `https://verdant-control.replit.app`.
-
-No host Node devem existir os Secrets já usados pela aplicação:
-
-- `DATABASE_URL`
-- `CLERK_SECRET_KEY`
-- `CLERK_PUBLISHABLE_KEY`
-- `ADMIN_BOOTSTRAP_EMAIL` (já definido em `.replit`)
-- `ADMIN_BOOTSTRAP_PASSWORD`
-- `PRIVATE_OBJECT_DIR`, `AI_INTEGRATIONS_OPENAI_API_KEY` (se usar documentos e IA)
-
-### 2. Configurar o Worker
-
-Edite `artifacts/verdant/wrangler.jsonc` e substitua `API_ORIGIN` pela URL do
-servidor Node:
-
-```jsonc
-"vars": { "API_ORIGIN": "https://SEU-DOMINIO.replit.app" }
+```bash
+npx wrangler d1 create verdant-control
 ```
 
-### 3. Compilar e publicar
+Aplique o schema inicial à base remota:
+
+```bash
+npx wrangler d1 migrations apply verdant-control --remote
+```
+
+No Worker, crie os Secrets seguintes. O valor de `CLERK_SECRET_KEY` é a **Secret Key** do Clerk, não a Publishable Key que já foi usada no frontend:
+
+```bash
+npx wrangler secret put CLERK_SECRET_KEY
+npx wrangler secret put RESEND_API_KEY
+```
+
+`RESEND_API_KEY` pode ser criado agora porque o envio está em standby; a integração será ligada na próxima etapa. A variável pública `ADMIN_BOOTSTRAP_EMAIL` já está no `wrangler.jsonc` com `lucas.secco2@greif.com`. A palavra-passe não é guardada no código nem no GitHub: o Clerk gere a credencial do utilizador.
+
+No Clerk Dashboard, mantenha o domínio `verdant-ambiental.verdant-ambiental1.workers.dev` autorizado. A Publishable Key continua configurada como variável de build do frontend no Cloudflare.
+
+## Publicação
+
+Depois de substituir o ID da D1 e criar os Secrets:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @workspace/verdant run build
-cd artifacts/verdant
-npx wrangler login
 npx wrangler deploy
 ```
 
-O `wrangler` lê o `wrangler.jsonc` dessa pasta e publica o site.
-
-### 4. Domínio próprio (opcional)
-
-No painel do Cloudflare: **Workers & Pages → verdant-control → Settings →
-Domains & Routes → Add custom domain**.
-
-### 5. Clerk
-
-No Clerk Dashboard, adicione o domínio publicado (Cloudflare ou domínio
-próprio) às origens permitidas da instância, para que o login seja aceite nesse
-domínio.
-
-## Onde fica a palavra-passe
-
-A autorização do utilizador inicial é feita por
-`artifacts/api-server/src/control/bootstrap.ts`, que corre **no servidor
-Express no arranque** e lê:
-
-- `ADMIN_BOOTSTRAP_EMAIL` — já configurado como `lucas.secco2@greif.com` em `.replit`;
-- `ADMIN_BOOTSTRAP_PASSWORD`.
-
-Como o servidor Express continua num host Node, **a palavra-passe tem de ser
-configurada nos Secrets desse host** (por exemplo, Replit → *Secrets*), com o
-nome `ADMIN_BOOTSTRAP_PASSWORD`. O Cloudflare apenas publica o site e encaminha
-os pedidos, por isso não precisa dessa palavra-passe.
-
-A palavra-passe nunca deve ser escrita no código, no `.replit` nem em qualquer
-ficheiro versionado no GitHub.
-
-Se mais tarde a API for migrada para o Cloudflare (Cloudflare Containers ou uma
-reescrita para Workers), o Secret passa a ser criado assim:
+Testes rápidos após a publicação:
 
 ```bash
-npx wrangler secret put ADMIN_BOOTSTRAP_PASSWORD
+curl -i https://verdant-ambiental.verdant-ambiental1.workers.dev/api/healthz
 ```
 
-## Verificação após publicar
+Sem sessão, `/api/control/me` deve responder `401`. Depois do login Clerk, deve responder com o e-mail e a lista de empresas. Como a D1 começa vazia, o primeiro passo na área autenticada será criar a empresa.
 
-- `https://SEU-DOMINIO/` — site público;
-- `https://SEU-DOMINIO/controle` — redireciona para o login se não houver sessão;
-- `https://SEU-DOMINIO/api/control/me` — devolve `401` sem sessão, o que prova
-  que o encaminhamento para a API está a funcionar;
-- depois de entrar com a conta autorizada, a área `/controle` deve abrir com
-  privilégios de administrador.
+## Próxima etapa
 
-## Limitações conhecidas
-
-- O Worker não executa o servidor Express; a API tem de estar publicada e
-  acessível por HTTPS.
-- A publicação completa da API no Cloudflare exige reescrever a geração de PDF,
-  o armazenamento de ficheiros, o envio de e-mail e o worker de alertas, ou
-  correr o servidor atual em Cloudflare Containers (plano pago).
+Depois de confirmar que o login e a área base funcionam, serão ligados R2 para documentos, Resend para envio real e Cron/Queues para processamento de alertas. A inteligência documental continuará desligada até ser escolhida uma solução de processamento compatível com os limites gratuitos.

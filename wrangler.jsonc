@@ -1,18 +1,22 @@
 {
   "name": "verdant-control",
   "main": "artifacts/verdant/src/worker.ts",
-  "compatibility_date": "2025-11-18",
-  "observability": {
-    "enabled": true
-  },
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
   "assets": {
     "directory": "./artifacts/verdant/dist/public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "verdant-control",
+      "database_id": "SUBSTITUIR_COM_ID_D1"
+    }
+  ],
   "vars": {
-    // URL pública do servidor Express (API + proxy do Clerk).
-    // Substitua pelo domínio Node real antes de publicar.
-    "API_ORIGIN": "https://verdant-control.replit.app"
+    "ADMIN_BOOTSTRAP_EMAIL": "lucas.secco2@greif.com"
   }
 }
