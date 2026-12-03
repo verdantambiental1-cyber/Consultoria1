@@ -18,6 +18,7 @@
     }
   ],
   "vars": {
-    "ADMIN_BOOTSTRAP_EMAIL": "lucas.secco2@greif.com"
+    "ADMIN_BOOTSTRAP_EMAIL": "lucas.secco2@greif.com",
+    "VITE_CLERK_PUBLISHABLE_KEY": "pk_test_Z3VpZGluZy13aGlwcGV0LTMzMjEuY2xlcmsuYWNjb3VudHMuZGV2JA"
   }
 }
