@@ -36,9 +36,12 @@ import PlatformShell from "@/platform/PlatformShell";
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-const runtimeClerkPubKey = document
+const runtimeClerkPubKeyCandidate = document
   .querySelector('meta[name="clerk-publishable-key"]')
   ?.getAttribute("content");
+const runtimeClerkPubKey = runtimeClerkPubKeyCandidate?.match(/^pk_(?:test|live)_\S+$/)
+  ? runtimeClerkPubKeyCandidate
+  : undefined;
 // A Publishable Key is intentionally public. Keep this fallback so a static
 // Cloudflare Pages build can still initialise Clerk if build/runtime vars are absent.
 const defaultClerkPubKey =
