@@ -13,7 +13,8 @@
     {
       "binding": "DB",
       "database_name": "verdant-control",
-      "database_id": "SUBSTITUIR_COM_ID_D1"
+      "database_id": "c1104c18-a219-4887-80b4-9f81c0dcdf30",
+      "migrations_dir": "migrations"
     }
   ],
   "vars": {
