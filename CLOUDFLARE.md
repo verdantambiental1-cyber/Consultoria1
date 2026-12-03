@@ -2,6 +2,8 @@
 
 O VERDANT CONTROL deixou de depender do Replit no runtime. O mesmo Cloudflare Worker entrega o frontend React/Vite e responde à API em `/api/*`. A base de dados inicial é Cloudflare D1. O Clerk continua responsável pelo login e o Resend será usado para e-mails numa etapa posterior.
 
+O deploy de produção é executado a partir da branch `deploy/cloudflare` através de `npx wrangler deploy`.
+
 ## Arquitetura atual
 
 O Worker está definido em `artifacts/verdant/src/worker.ts` e `artifacts/verdant/src/api.ts`. A API valida a sessão do Clerk através do `CLERK_SECRET_KEY`, consulta o e-mail verificado no Clerk e cria o utilizador inicial como administrador quando o e-mail corresponde a `ADMIN_BOOTSTRAP_EMAIL`.
