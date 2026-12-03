@@ -9,6 +9,7 @@ interface Env {
   DB?: unknown;
   CLERK_SECRET_KEY?: string;
   CLERK_PUBLISHABLE_KEY?: string;
+  VITE_CLERK_PUBLISHABLE_KEY?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
   RESEND_API_KEY?: string;
 }
@@ -32,7 +33,9 @@ async function fetchAppShell(request: Request, env: Env): Promise<Response> {
   if (!contentType.includes("text/html")) return response;
 
   const html = await response.text();
-  const publishableKey = escapeHtmlAttribute(env.CLERK_PUBLISHABLE_KEY || "");
+  const publishableKey = escapeHtmlAttribute(
+    env.CLERK_PUBLISHABLE_KEY || env.VITE_CLERK_PUBLISHABLE_KEY || "",
+  );
   const transformed = html.replaceAll("__CLERK_PUBLISHABLE_KEY__", publishableKey);
   const headers = new Headers(response.headers);
   headers.delete("content-length");
