@@ -58,7 +58,7 @@ function storageHeaders(env: Env, extra: Record<string, string> = {}) { const ke
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 async function deleteStorageObject(env: Env, objectPath: string) {
-  const response = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  const response = await fetch(storageUrl(env, "object/remove"), { method: "POST", headers: storageHeaders(env, { "Content-Type": "application/json" }), body: JSON.stringify({ prefixes: [`verdant-control-documents/${objectPath}`] }), signal: AbortSignal.timeout(10000) });
   if (!response.ok && response.status !== 404) throw new Error(`Supabase não conseguiu remover o arquivo anterior (HTTP ${response.status}).`);
 }
 
@@ -215,10 +215,11 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const file = await fetch(storageUrl(env, `object/authenticated/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
     if (!file.ok) { const detail = (await file.text()).slice(0, 240); return error(502, `Supabase Storage recusou o arquivo: ${detail || file.statusText}`); }
     const headers = new Headers({ "Cache-Control": "private, no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(String(document.filename ?? "documento"))}` });
-    const contentType = file.headers.get("content-type") || String(document.content_type ?? "application/octet-stream");
-    const contentLength = file.headers.get("content-length");
-    headers.set("Content-Type", contentType);
-    if (contentLength) headers.set("Content-Length", contentLength);
+    for (const name of ["content-type", "content-encoding", "etag", "last-modified"]) {
+      const value = file.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    if (!headers.has("content-type")) headers.set("Content-Type", String(document.content_type ?? "application/octet-stream"));
     return new Response(file.body, { status: 200, headers });
   }
   if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
