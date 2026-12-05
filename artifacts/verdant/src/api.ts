@@ -214,13 +214,20 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     const file = await fetch(storageUrl(env, `object/authenticated/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
     if (!file.ok) { const detail = (await file.text()).slice(0, 240); return error(502, `Supabase Storage recusou o arquivo: ${detail || file.statusText}`); }
+    const bytes = await file.arrayBuffer();
+    const filename = String(document.filename ?? "documento");
+    if (String(document.content_type ?? "").toLowerCase().includes("pdf") || filename.toLowerCase().endsWith(".pdf")) {
+      const signature = new TextDecoder().decode(bytes.slice(0, 5));
+      if (signature !== "%PDF-") return error(502, `O armazenamento devolveu conteúdo inválido para PDF (${signature || "vazio"}).`);
+    }
     const headers = new Headers({ "Cache-Control": "private, no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(String(document.filename ?? "documento"))}` });
-    for (const name of ["content-type", "content-encoding", "etag", "last-modified"]) {
+    for (const name of ["content-type", "etag", "last-modified"]) {
       const value = file.headers.get(name);
       if (value) headers.set(name, value);
     }
     if (!headers.has("content-type")) headers.set("Content-Type", String(document.content_type ?? "application/octet-stream"));
-    return new Response(file.body, { status: 200, headers });
+    headers.set("Content-Length", String(bytes.byteLength));
+    return new Response(bytes, { status: 200, headers });
   }
   if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
     allowed(a, "documents", true);
