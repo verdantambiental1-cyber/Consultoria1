@@ -21,6 +21,7 @@ import { PrivacyPage, TermsPage } from "@/pages/legal";
 import NotFound from "@/pages/not-found";
 import DocumentsPage from "@/pages/platform/documents";
 import AlertsPage from "@/pages/platform/alerts";
+import SettingsPage from "@/pages/platform/settings";
 import {
   AuditoriasPage,
   CondicionantesPage,
@@ -215,6 +216,7 @@ function ControlRoutes() {
                 <Route path="/controle/auditorias" component={AuditoriasPage} />
                 <Route path="/controle/planos" component={PlanosPage} />
                 <Route path="/controle/monitoramentos" component={MonitoramentosPage} />
+                <Route path="/controle/configuracoes" component={SettingsPage} />
                 <Route>
                   <Redirect to="/controle/documentos" />
                 </Route>

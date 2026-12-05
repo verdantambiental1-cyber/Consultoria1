@@ -6,6 +6,7 @@ import {
   FileCheck2,
   FileText,
   Leaf,
+  Settings,
   ListChecks,
   LogOut,
   Recycle,
@@ -28,6 +29,7 @@ const navigation = [
   { href: "/controle/ibama", label: "IBAMA", icon: Leaf },
   { href: "/controle/monitoramentos", label: "Monitoramentos", icon: Activity },
   { href: "/controle/auditorias", label: "Auditorias", icon: ClipboardList },
+  { href: "/controle/configuracoes", label: "Configurações", icon: Settings },
 ];
 
 const selectClass =
@@ -109,14 +111,6 @@ export default function PlatformShell({ children }: { children: ReactNode }) {
                 </Link>
               );
             })}
-            <Link
-              href="/"
-              className="inline-flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#58645D] transition hover:bg-white hover:text-[#194D36]"
-              data-testid="link-public-site"
-            >
-              <Leaf className="h-4 w-4" />
-              Site institucional
-            </Link>
           </div>
         </nav>
 

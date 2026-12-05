@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BellRing, Clock3, History, Mail, Plus, RefreshCw, Send, ShieldAlert } from "lucide-react";
+import { BellRing, Clock3, History, Plus, RefreshCw, Send, ShieldAlert } from "lucide-react";
 import {
   getGetControlIntegrationsQueryKey,
   getListControlAlertsQueryKey,
@@ -76,23 +76,6 @@ const statusCopy: Record<string, { label: string; tone: "ok" | "warn" | "bad" | 
   unknown: { label: "Resultado desconhecido", tone: "mute" },
 };
 const parseEmails = (value: string) => [...new Set(value.split(/[,\n;]+/).map((item) => item.trim().toLowerCase()).filter(Boolean))];
-
-function IntegrationBanner({ status, loading, error, retry }: { status?: { email: boolean; sender: string; workerLastRun: string | null; notice?: string }; loading: boolean; error: unknown; retry: () => void }) {
-  if (loading) return <div className="mb-5 rounded-2xl border border-[#194D36]/10 bg-white p-4"><div className="h-4 w-48 animate-pulse rounded bg-[#194D36]/10" /><div className="mt-2 h-3 w-72 animate-pulse rounded bg-[#194D36]/8" /></div>;
-  if (error) return <div className="mb-5"><ErrorState error={error} onRetry={retry} /></div>;
-  const ready = status?.email === true;
-  return (
-    <div className={`mb-5 flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${ready ? "border-[#39845B]/20 bg-[#E6F2EA]/65" : "border-[#C98A1B]/25 bg-[#FBF1DD]/65"}`} data-testid="status-email-integration">
-      <div className="flex items-start gap-3">
-        <span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${ready ? "bg-white text-[#39845B]" : "bg-white text-[#8A5A0B]"}`}><Mail className="h-4 w-4" /></span>
-        <div><div className="flex flex-wrap items-center gap-2"><p className="text-[13.5px] font-bold">{ready ? "E-mail pronto para notificações" : "Envio de e-mail bloqueado"}</p><Pill tone={ready ? "ok" : "warn"}>{ready ? "Ativo" : "Não configurado"}</Pill></div>
-          <p className="mt-1 text-[12px] leading-relaxed text-[#58645D]">{status?.notice || (ready ? `Remetente: ${status?.sender || "não informado"}. Aceite pelo provedor não confirma entrega na caixa de entrada.` : "A integração de e-mail não está pronta. As regras podem ser configuradas, mas os testes permanecem indisponíveis.")}</p>
-        </div>
-      </div>
-      <div className="shrink-0 text-[11px] text-[#58645D] sm:text-right"><span className="block font-semibold text-[#194D36]">Última execução do worker</span><span data-testid="text-worker-last-run">{status?.workerLastRun ? fmtDateTime(status.workerLastRun) : "Sem execução registrada"}</span></div>
-    </div>
-  );
-}
 
 function RuleEditor({ editing, targets, onCancel, onSaved }: { editing: Rule | null; targets: TargetOption[]; onCancel: () => void; onSaved: () => void }) {
   const { companyId } = usePlatform();
@@ -206,11 +189,12 @@ export default function AlertsPage() {
   } });
   const testMutation = useTestControlAlert();
   const docs = (docsQuery.data ?? []) as ControlDocument[];
+  const superseded = useMemo(() => new Set(docs.map((doc) => doc.previousId).filter(Boolean)), [docs]);
   const records = (recordsQuery.data ?? []) as ControlRecord[];
   const targets = useMemo<TargetOption[]>(() => [
-    ...docs.filter((doc) => !unitId || doc.unitId === unitId).map((doc) => ({ id: doc.id, title: doc.name, label: `${doc.name} · ${doc.category}`, type: "document" as const })),
+    ...docs.filter((doc) => !superseded.has(doc.id) && (!unitId || doc.unitId === unitId)).map((doc) => ({ id: doc.id, title: doc.name, label: `${doc.name} · ${doc.category}`, type: "document" as const })),
     ...records.filter((record) => record.status !== "archived").map((record) => ({ id: record.id, title: record.title, label: record.title, type: "record" as const })),
-  ], [docs, records, unitId]);
+  ], [docs, records, unitId, superseded]);
   const visibleTargetIds = useMemo(() => new Set(targets.map((target) => target.id)), [targets]);
   const rules = ((alertsQuery.data ?? []) as Rule[]).filter((rule) => visibleTargetIds.has(rule.targetId));
   const allNotifications = ((notificationsQuery.data ?? []) as unknown as NotificationView[]);
@@ -236,7 +220,6 @@ export default function AlertsPage() {
 
   return <div>
     <PageHeader eyebrow="Comunicações · rastreabilidade" title="Alertas e histórico" intro="Configure avisos por documento ou obrigação e acompanhe cada tentativa real de notificação, com o resultado informado pelo provedor." actions={<button type="button" onClick={startCreate} className={btnClass("primary", "px-5 py-2.5")} data-testid="button-new-alert"><Plus className="h-4 w-4" />Nova regra</button>} />
-    <IntegrationBanner status={integrationQuery.data} loading={integrationQuery.isLoading} error={integrationQuery.error && integrationQuery.isError ? integrationQuery.error : null} retry={() => integrationQuery.refetch()} />
     {testError && <p role="alert" className="mb-4 rounded-xl border border-[#B8463B]/20 bg-[#FBE7E4] px-4 py-3 text-[12.5px] text-[#7E2A22]" data-testid="status-alert-test-error">{testError}</p>}
     {queued && <div role="status" className="mb-4 rounded-xl border border-[#2C5A70]/20 bg-[#E8F0F4] px-4 py-3 text-[12.5px] text-[#2C5A70]" data-testid="status-alert-test-queued"><p className="font-bold">Solicitação enfileirada — resultado ainda não confirmado</p><p className="mt-1">{queued}</p><p className="mt-1">O histórico está sendo atualizado para consultar o resultado real do provedor. O teste foi enviado somente para {me.email}, conta verificada atualmente conectada; não usa os destinatários da regra.</p></div>}
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(390px,.9fr)]">
