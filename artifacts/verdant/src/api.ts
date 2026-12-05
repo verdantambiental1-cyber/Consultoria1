@@ -58,8 +58,10 @@ function storageHeaders(env: Env, extra: Record<string, string> = {}) { const ke
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 async function deleteStorageObject(env: Env, objectPath: string) {
-  const response = await fetch(storageUrl(env, "object/remove"), { method: "POST", headers: storageHeaders(env, { "Content-Type": "application/json" }), body: JSON.stringify({ prefixes: [`verdant-control-documents/${objectPath}`] }), signal: AbortSignal.timeout(10000) });
+  const response = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
   if (!response.ok && response.status !== 404) throw new Error(`Supabase não conseguiu remover o arquivo anterior (HTTP ${response.status}).`);
+  const check = await fetch(storageUrl(env, `object/info/authenticated/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  if (check.ok) throw new Error("Supabase confirmou que o arquivo anterior ainda existe.");
 }
 
 function db(env: Env): D1Database {
