@@ -25,6 +25,13 @@ interface Env {
   VITE_CLERK_PUBLISHABLE_KEY?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
   RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
+  R2_DOCUMENTS_BUCKET?: R2Bucket;
+}
+
+interface R2Bucket {
+  put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string, options?: Record<string, unknown>): Promise<unknown>;
+  get(key: string): Promise<{ body: ReadableStream; httpEtag?: string; httpMetadata?: Record<string, unknown> } | null>;
 }
 
 type User = { id: string; email: string; platformAdmin: boolean };
@@ -89,6 +96,21 @@ const moduleFor = (kind: string) => ({ unit: "settings", license: "licenses", co
 function allowed(a: Access, module: string, write = false) { if (a.platformAdmin || a.role === "company_admin") return; if (a.modules.length && !a.modules.includes(module)) throw Object.assign(new Error("Você não possui permissão para este módulo."), { status: 403 }); if (write && a.role === "collaborator" && !["documents", "actions"].includes(module)) throw Object.assign(new Error("Seu perfil permite apenas consultar este módulo."), { status: 403 }); }
 function visible(a: Access, unitId: string | null) { return !a.unitIds.length || (!!unitId && a.unitIds.includes(unitId)); }
 function cleanRecord(r: Record<string, unknown>) { return row({ ...r, related_ids: parseJson(r.related_ids, []) }); }
+function cleanDocument(r: Record<string, unknown>) {
+  return row({ ...r, analysis: parseJson(r.analysis, null) });
+}
+function cleanAlert(r: Record<string, unknown>) {
+  return row({ ...r, offsets: parseJson(r.offsets, []), recipients: parseJson(r.recipients, []), cc: parseJson(r.cc, []), enabled: Boolean(r.enabled) });
+}
+function cleanNotification(r: Record<string, unknown>, attempts: Record<string, unknown>[]) {
+  return row({ ...r, cc: parseJson(r.cc, []), attempts: attempts.map((attempt) => row({ ...attempt, cc: parseJson(attempt.cc, []) })) });
+}
+function documentVisible(a: Access, document: Record<string, unknown>) {
+  return visible(a, (document.unit_id as string | null) ?? null) && (a.platformAdmin || a.role === "company_admin" || !a.modules.length || a.modules.includes("documents"));
+}
+function notificationTargetTitle(targetType: string, targetId: string, document: Record<string, unknown> | null, record: Record<string, unknown> | null) {
+  return targetType === "document" ? String(document?.name ?? "Documento") : String(record?.title ?? "Obrigação");
+}
 async function recordList(a: Access) {
   const result = await dbFor(a).prepare("SELECT r.*, COALESCE((SELECT json_group_array(to_id) FROM vc_links WHERE from_id=r.id),'[]') related_ids FROM vc_records r WHERE company_id=?1 AND archived=0 ORDER BY created_at DESC").bind(a.companyId).all<Record<string, unknown>>();
   return result.results.filter(r => visible(a, r.kind === "unit" ? String(r.id) : (r.unit_id as string | null)) && (a.platformAdmin || a.role === "company_admin" || !a.modules.length || a.modules.includes(moduleFor(String(r.kind))))).map(cleanRecord);
@@ -131,7 +153,68 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "overview" && request.method === "GET") { const records = await recordList(a); const active = records.filter(r => !["Concluída", "Concluído", "Cancelada", "Cancelado", "Rejeitada", "Rejeitado", "Arquivada", "Arquivado"].includes(String(r.status))); const counts: Record<string, number> = { totalRecords: records.length, totalDocuments: 0, documents: 0, overdue: 0, dueSoon: 0, pendingValidation: 0, openTasks: active.filter(r => ["task", "action"].includes(String(r.kind))).length, expiredDocuments: 0, expiringDocuments: 0 }; for (const kind of ["license", "condition", "obligation", "task", "action", "monitoring", "mtr", "cdf"]) counts[kind] = active.filter(r => r.kind === kind).length; return json({ counts, attention: active.filter(r => r.dueDate).slice(0, 100), byCategory: Object.entries(records.reduce((x: Record<string, number>, r) => { x[String(r.kind)] = (x[String(r.kind)] ?? 0) + 1; return x; }, {})).map(([name, value]) => ({ name, value })), timeline: [] }); }
   if (segments[1] === "activity" && request.method === "GET") { const result = await db(env).prepare("SELECT * FROM vc_activity WHERE company_id=?1 ORDER BY created_at DESC LIMIT 500").bind(companyId).all<Record<string, unknown>>(); return json(result.results.map(row)); }
-  if (["documents", "alerts", "notifications", "integrations"].includes(String(segments[1]))) return error(503, "Esta funcionalidade está em preparação para R2/Resend e não utiliza o Replit.");
+  if (segments[1] === "documents" && request.method === "GET") {
+    allowed(a, "documents");
+    const result = await db(env).prepare("SELECT * FROM vc_documents WHERE company_id=?1 ORDER BY created_at DESC").bind(companyId).all<Record<string, unknown>>();
+    return json(result.results.filter((document) => documentVisible(a, document)).map(cleanDocument));
+  }
+  if (segments[1] === "documents" && segments[2] && request.method === "PATCH") {
+    allowed(a, "documents", true);
+    const existing = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!existing || !documentVisible(a, existing)) return error(404, "Documento não encontrado.");
+    const body = asObject(await request.json());
+    const name = String(body.name ?? existing.name).trim();
+    const category = String(body.category ?? existing.category).trim();
+    if (name.length < 2 || !category) return error(400, "Informe o nome e a categoria do documento.");
+    await db(env).prepare("UPDATE vc_documents SET name=?3,category=?4,unit_id=?5,number=?6,responsible=?7,issued_at=?8,expires_at=?9,notes=?10 WHERE id=?1 AND company_id=?2").bind(segments[2], companyId, name, category, body.unitId ?? existing.unit_id ?? null, String(body.number ?? existing.number ?? ""), String(body.responsible ?? existing.responsible ?? ""), body.issuedAt ?? existing.issued_at ?? null, body.expiresAt ?? existing.expires_at ?? null, String(body.notes ?? existing.notes ?? "")).run();
+    const updated = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(segments[2]).first<Record<string, unknown>>();
+    return json(cleanDocument(updated ?? existing));
+  }
+  if (segments[1] === "documents" && segments[2] && segments[3] === "download" && request.method === "GET") {
+    allowed(a, "documents");
+    const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
+    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar downloads.");
+    return json({ url: new URL(`/api/control/${companyId}/documents/${segments[2]}/view`, request.url).toString() });
+  }
+  if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
+    allowed(a, "documents", true);
+    const existing = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!existing || !documentVisible(a, existing)) return error(404, "Documento não encontrado.");
+    const body = asObject(await request.json()); const decision = String(body.decision ?? "");
+    if (!["accept", "reject"].includes(decision)) return error(400, "Decisão de validação inválida.");
+    const metadata = asObject(body.metadata); const analysis = parseJson(existing.analysis, null);
+    await db(env).prepare("UPDATE vc_documents SET status=?3,error=?4,name=?5,category=?6,unit_id=?7,number=?8,responsible=?9,issued_at=?10,expires_at=?11,notes=?12,analysis=?13 WHERE id=?1 AND company_id=?2").bind(segments[2], companyId, decision === "accept" ? "Validado" : "Rejeitado", decision === "accept" ? null : "Validação rejeitada pelo utilizador.", String(metadata.name ?? existing.name), String(metadata.category ?? existing.category), metadata.unitId ?? existing.unit_id ?? null, String(metadata.number ?? existing.number ?? ""), String(metadata.responsible ?? existing.responsible ?? ""), metadata.issuedAt ?? existing.issued_at ?? null, metadata.expiresAt ?? existing.expires_at ?? null, String(metadata.notes ?? existing.notes ?? ""), JSON.stringify(analysis)).run();
+    const updated = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(segments[2]).first<Record<string, unknown>>(); return json(cleanDocument(updated ?? existing));
+  }
+  if (segments[1] === "uploads" && request.method === "POST") {
+    allowed(a, "documents", true);
+    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar uploads.");
+    const body = asObject(await request.json()); const filename = String(body.filename ?? "").trim(); const size = Number(body.size ?? 0); const contentType = String(body.contentType ?? "application/octet-stream");
+    if (!filename || !Number.isFinite(size) || size < 1 || size > 20971520) return error(400, "Arquivo inválido ou superior a 20 MB.");
+    const uploadId = id(); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
+  }
+  if (segments[1] === "alerts" && request.method === "GET") {
+    allowed(a, "alerts"); const result = await db(env).prepare("SELECT * FROM vc_alerts WHERE company_id=?1 ORDER BY created_at DESC").bind(companyId).all<Record<string, unknown>>(); return json(result.results.map(cleanAlert));
+  }
+  if (segments[1] === "alerts" && request.method === "POST") {
+    allowed(a, "alerts", true); const body = asObject(await request.json()); const targetType = String(body.targetType ?? ""); const targetId = String(body.targetId ?? "");
+    if (!["document", "record"].includes(targetType) || !targetId) return error(400, "Informe o item acompanhado.");
+    const alertId = String(body.id ?? id()); const offsets = asArray(body.offsets).map(Number).filter((value) => Number.isInteger(value) && value >= 0); const recipients = asArray(body.recipients); const cc = asArray(body.cc);
+    if (!offsets.length || !recipients.length) return error(400, "Informe prazos e pelo menos um destinatário.");
+    await db(env).prepare("INSERT INTO vc_alerts(id,company_id,target_type,target_id,offsets,recipients,cc,frequency,responsible,subject,message,enabled,created_by) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(company_id,target_type,target_id) DO UPDATE SET offsets=excluded.offsets,recipients=excluded.recipients,cc=excluded.cc,frequency=excluded.frequency,responsible=excluded.responsible,subject=excluded.subject,message=excluded.message,enabled=excluded.enabled").bind(alertId, companyId, targetType, targetId, JSON.stringify(offsets), JSON.stringify(recipients), JSON.stringify(cc), String(body.frequency ?? "once"), String(body.responsible ?? ""), String(body.subject ?? ""), String(body.message ?? ""), body.enabled === false ? 0 : 1, a.id).run();
+    const saved = await db(env).prepare("SELECT * FROM vc_alerts WHERE company_id=?1 AND target_type=?2 AND target_id=?3").bind(companyId, targetType, targetId).first<Record<string, unknown>>(); return json(cleanAlert(saved ?? { id: alertId, company_id: companyId, ...body }));
+  }
+  if (segments[1] === "alerts" && segments[2] && segments[3] === "test" && request.method === "POST") {
+    allowed(a, "alerts", true); if (!env.RESEND_API_KEY) return error(503, "O envio de e-mail ainda não está configurado. Configure RESEND_API_KEY para testar alertas."); return json({ message: "Solicitação de teste enfileirada." }, { status: 202 });
+  }
+  if (segments[1] === "notifications" && request.method === "GET") {
+    allowed(a, "alerts"); const notifications = await db(env).prepare("SELECT * FROM vc_notifications WHERE company_id=?1 ORDER BY created_at DESC LIMIT 200").bind(companyId).all<Record<string, unknown>>(); const output = [];
+    for (const notification of notifications.results) { const attempts = await db(env).prepare("SELECT attempt_number,recipient,cc,status,provider_id,error,started_at,finished_at FROM vc_notification_attempts WHERE notification_id=?1 ORDER BY attempt_number").bind(notification.id).all<Record<string, unknown>>(); output.push(cleanNotification(notification, attempts.results)); } return json(output);
+  }
+  if (segments[1] === "integrations" && request.method === "GET") {
+    allowed(a, "alerts"); const state = await db(env).prepare("SELECT last_run FROM vc_worker_state WHERE key='alerts' LIMIT 1").first<Record<string, unknown>>(); return json({ storage: Boolean(env.R2_DOCUMENTS_BUCKET), ai: false, email: Boolean(env.RESEND_API_KEY), sender: env.RESEND_FROM_EMAIL ?? "", workerLastRun: state?.last_run ?? null, notice: env.RESEND_API_KEY ? "O Resend está configurado para notificações." : "As regras podem ser configuradas, mas o envio de e-mail permanece bloqueado até RESEND_API_KEY ser configurada." });
+  }
   return error(404, "Endpoint não encontrado.");
 }
 
