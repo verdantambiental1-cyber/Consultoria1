@@ -57,6 +57,10 @@ function storageConfigured(env: Env) { return Boolean(env.SUPABASE_URL && (env.S
 function storageHeaders(env: Env, extra: Record<string, string> = {}) { const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || ""; return { apikey: key, Authorization: `Bearer ${key}`, ...extra }; }
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
+async function deleteStorageObject(env: Env, objectPath: string) {
+  const response = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  if (!response.ok && response.status !== 404) throw new Error(`Supabase não conseguiu remover o arquivo anterior (HTTP ${response.status}).`);
+}
 
 function db(env: Env): D1Database {
   if (!env.DB) throw new Error("D1 não está configurado neste Worker.");
@@ -175,9 +179,10 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!uploadId) return error(400, "Identificador de upload ausente.");
     const objectPath = `companies/${companyId}/${uploadId}`; const info = uploadInfo(uploadId);
     const metadata = asObject(body); const replacesId = body.replacesId ? String(body.replacesId) : null;
-    const previous = replacesId ? await db(env).prepare("SELECT id,version FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
+    const previous = replacesId ? await db(env).prepare("SELECT id,version,object_path FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
     const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = String(info.filename ?? "documento"); const contentType = String(info.contentType ?? "application/octet-stream"); const size = Number(info.size ?? 0);
     await db(env).prepare("INSERT INTO vc_documents(id,company_id,unit_id,name,category,number,responsible,issued_at,expires_at,notes,filename,object_path,content_type,size,version,previous_id,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'Aguardando análise')").bind(documentId, companyId, metadata.unitId ?? null, String(metadata.name ?? filename), String(metadata.category ?? "Outros"), String(metadata.number ?? ""), String(metadata.responsible ?? ""), metadata.issuedAt ?? null, metadata.expiresAt ?? null, String(metadata.notes ?? ""), filename, objectPath, contentType, size, version, replacesId).run();
+    if (previous?.object_path && String(previous.object_path) !== objectPath) await deleteStorageObject(env, String(previous.object_path));
     const saved = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(documentId).first<Record<string, unknown>>(); return json(cleanDocument(saved ?? {}), { status: 201 });
   }
   if (segments[1] === "documents" && segments[2] && request.method === "PATCH") {
