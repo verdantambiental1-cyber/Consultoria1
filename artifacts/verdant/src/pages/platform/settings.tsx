@@ -38,12 +38,15 @@ export default function SettingsPage() {
               routing="hash"
               appearance={{
                 elements: {
-                  rootBox: "w-full",
+                  rootBox: "!w-full !max-w-none",
                   card: "!w-full !max-w-none !shadow-none !border-0 !rounded-xl",
-                  navbar: "!border-r !border-[#194D36]/10 !bg-white",
+                  profilePage: "!w-full !max-w-none",
+                  profilePageContent: "!w-full !max-w-none",
+                  scrollBox: "!w-full !max-w-none",
+                  navbar: "!w-[220px] !max-w-none !border-r !border-[#194D36]/10 !bg-white",
                   navbarMobileMenuButton: "!border-[#194D36]/15 !text-[#194D36]",
-                  pageScrollBox: "!bg-white",
-                  page: "!bg-white",
+                  pageScrollBox: "!w-full !max-w-none !bg-white",
+                  page: "!w-full !max-w-none !bg-white",
                 },
               }}
             />
