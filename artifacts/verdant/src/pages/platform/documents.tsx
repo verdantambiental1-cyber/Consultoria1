@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } 
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Download, FileText, History, Loader2, Plus, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import {
-  getControlDownload, useCompleteControlUpload, useListControlDocuments,
+  customFetch, useCompleteControlUpload, useListControlDocuments,
   useRequestControlUpload, useUpdateControlDocument, useValidateControlDocument, type ControlDocument, type DocumentMetadata, type ExtractedCondition,
 } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -111,16 +111,17 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await Promise.race([
-        getControlDownload(companyId, doc.id),
+      const blob = await Promise.race([
+        customFetch<Blob>(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/view`, { method: "GET", responseType: "blob" }),
         new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("O servidor demorou demasiado para gerar o link.")), 15000)),
       ]);
-      const payload = result as { url?: unknown; signedURL?: unknown; signedUrl?: unknown } | null;
-      const rawUrl = [payload?.url, payload?.signedURL, payload?.signedUrl].find((value): value is string => typeof value === "string" && value.trim().length > 0);
-      const url = rawUrl
-        ? new URL(rawUrl, window.location.origin).toString()
-        : `/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/view`;
-      window.open(url, "_blank", "noopener,noreferrer");
+      if (!(blob instanceof Blob) || !blob.size) throw new Error("O armazenamento devolveu um arquivo vazio.");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = doc.filename || "documento";
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       toast({ title: "Falha ao gerar link", description: errMsg(cause), variant: "destructive" });
     } finally {
