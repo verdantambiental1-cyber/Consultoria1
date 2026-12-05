@@ -116,6 +116,15 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
         new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("O servidor demorou demasiado para gerar o link.")), 15000)),
       ]);
       if (!(blob instanceof Blob) || !blob.size) throw new Error("O armazenamento devolveu um arquivo vazio.");
+      const isPdf = doc.filename.toLowerCase().endsWith(".pdf") || doc.contentType?.toLowerCase().includes("pdf");
+      if (isPdf) {
+        const contentType = blob.type || "desconhecido";
+        const signature = new TextDecoder().decode(await blob.slice(0, 5).arrayBuffer());
+        if (!contentType.toLowerCase().includes("pdf") || signature !== "%PDF-") {
+          const preview = await blob.slice(0, 200).text();
+          throw new Error(`Resposta inválida para PDF (Content-Type: ${contentType}; início: ${preview.slice(0, 200)})`);
+        }
+      }
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
