@@ -207,7 +207,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
-    const file = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
+    const file = await fetch(storageUrl(env, `object/authenticated/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
     if (!file.ok) { const detail = (await file.text()).slice(0, 240); return error(502, `Supabase Storage recusou o arquivo: ${detail || file.statusText}`); }
     const headers = new Headers({ "Cache-Control": "private, no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(String(document.filename ?? "documento"))}` });
     const contentType = file.headers.get("content-type") || String(document.content_type ?? "application/octet-stream");
