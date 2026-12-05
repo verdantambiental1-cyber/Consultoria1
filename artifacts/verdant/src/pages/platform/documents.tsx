@@ -115,8 +115,11 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
         getControlDownload(companyId, doc.id),
         new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("O servidor demorou demasiado para gerar o link.")), 15000)),
       ]);
-      if (!result?.url) throw new Error("O armazenamento não devolveu um link válido.");
-      window.open(result.url, "_blank", "noopener,noreferrer");
+      const payload = result as { url?: unknown; signedURL?: unknown; signedUrl?: unknown } | null;
+      const rawUrl = [payload?.url, payload?.signedURL, payload?.signedUrl].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+      if (!rawUrl) throw new Error("O armazenamento não devolveu um link válido.");
+      const url = new URL(rawUrl, window.location.origin).toString();
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch (cause) {
       toast({ title: "Falha ao gerar link", description: errMsg(cause), variant: "destructive" });
     } finally {
