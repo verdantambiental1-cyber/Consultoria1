@@ -40,8 +40,10 @@ export default function SettingsPage() {
                 elements: {
                   rootBox: "w-full",
                   card: "!w-full !max-w-none !shadow-none !border-0 !rounded-xl",
-                  navbar: "hidden",
-                  pageScrollBox: "!p-0",
+                  navbar: "!border-r !border-[#194D36]/10 !bg-white",
+                  navbarMobileMenuButton: "!border-[#194D36]/15 !text-[#194D36]",
+                  pageScrollBox: "!bg-white",
+                  page: "!bg-white",
                 },
               }}
             />
