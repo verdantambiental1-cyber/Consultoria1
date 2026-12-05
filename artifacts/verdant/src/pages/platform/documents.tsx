@@ -117,8 +117,9 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
       ]);
       const payload = result as { url?: unknown; signedURL?: unknown; signedUrl?: unknown } | null;
       const rawUrl = [payload?.url, payload?.signedURL, payload?.signedUrl].find((value): value is string => typeof value === "string" && value.trim().length > 0);
-      if (!rawUrl) throw new Error("O armazenamento não devolveu um link válido.");
-      const url = new URL(rawUrl, window.location.origin).toString();
+      const url = rawUrl
+        ? new URL(rawUrl, window.location.origin).toString()
+        : `/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/view`;
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (cause) {
       toast({ title: "Falha ao gerar link", description: errMsg(cause), variant: "destructive" });
