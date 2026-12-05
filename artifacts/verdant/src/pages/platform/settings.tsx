@@ -29,11 +29,23 @@ export default function SettingsPage() {
 
   return <div>
     <PageHeader eyebrow="Conta e organização" title="Configurações" intro="Gerencie os seus dados de acesso e as unidades da empresa sem sair da área autenticada." />
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,.95fr)]">
+    <div className="space-y-5">
       <Panel title={<span className="inline-flex items-center gap-2"><Settings className="h-4 w-4 text-[#39845B]" />A minha conta</span>}>
-        <div className="p-4 sm:p-5">
-          <p className="mb-4 text-[12.5px] leading-relaxed text-[#58645D]">O Clerk gere de forma segura o seu e-mail, palavra-passe e métodos de acesso. As alterações são feitas directamente no provedor de autenticação.</p>
-          <UserProfile routing="hash" />
+        <div className="p-4 sm:p-6">
+          <p className="mb-4 max-w-3xl text-[12.5px] leading-relaxed text-[#58645D]">O Clerk gere de forma segura o seu e-mail, palavra-passe e métodos de acesso. As alterações são feitas directamente no provedor de autenticação.</p>
+          <div className="w-full overflow-hidden rounded-xl border border-[#194D36]/10 bg-[#F5F9F6] [&_.cl-rootBox]:!w-full [&_.cl-card]:!w-full [&_.cl-card]:!max-w-none">
+            <UserProfile
+              routing="hash"
+              appearance={{
+                elements: {
+                  rootBox: "w-full",
+                  card: "!w-full !max-w-none !shadow-none !border-0 !rounded-xl",
+                  navbar: "hidden",
+                  pageScrollBox: "!p-0",
+                },
+              }}
+            />
+          </div>
         </div>
       </Panel>
       <Panel title={<span>Unidades da empresa</span>} action={<button type="button" onClick={() => setShowUnitEditor(true)} className={btnClass("primary", "px-3 py-2 text-[12px]")}><Plus className="h-3.5 w-3.5" />Adicionar</button>}>
