@@ -56,6 +56,7 @@ const uploadInfo = (token: string) => { try { const encoded = token.split("_").s
 function storageConfigured(env: Env) { return Boolean(env.SUPABASE_URL && (env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY)); }
 function storageHeaders(env: Env, extra: Record<string, string> = {}) { const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || ""; return { apikey: key, Authorization: `Bearer ${key}`, ...extra }; }
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
+function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 
 function db(env: Env): D1Database {
   if (!env.DB) throw new Error("D1 não está configurado neste Worker.");
@@ -196,7 +197,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
-    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${encodeURIComponent(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }) });
+    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
     if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
     const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de download.");
     return json({ url: signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}` });
@@ -206,7 +207,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
-    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${encodeURIComponent(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }) });
+    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
     if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
     const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de visualização.");
     return Response.redirect(signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}`, 302);
@@ -233,7 +234,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     if (!request.body) return error(400, "Arquivo vazio.");
     const objectPath = `companies/${companyId}/${segments[2]}`;
-    const upload = await fetch(storageUrl(env, `object/verdant-control-documents/${encodeURIComponent(objectPath)}`), { method: "POST", headers: storageHeaders(env, { "Content-Type": request.headers.get("content-type") ?? "application/octet-stream", "x-upsert": "false" }), body: request.body });
+    const upload = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "POST", headers: storageHeaders(env, { "Content-Type": request.headers.get("content-type") ?? "application/octet-stream", "x-upsert": "false" }), body: request.body, signal: AbortSignal.timeout(30000) });
     if (!upload.ok) return error(502, "O Supabase recusou o arquivo enviado.");
     return new Response(null, { status: 204 });
   }

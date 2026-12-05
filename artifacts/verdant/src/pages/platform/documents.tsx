@@ -113,7 +113,12 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
     if (q.data?.url) { window.open(q.data.url, "_blank", "noopener,noreferrer"); setWant(false); }
     if (q.isError) { toast({ title: "Falha ao gerar link", description: errMsg(q.error), variant: "destructive" }); setWant(false); }
   }, [want, q.data, q.isError, q.error, toast]);
-  return <button onClick={() => { q.refetch(); setWant(true); }} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-download"><Download className="h-4 w-4" />{want ? "Gerando link..." : "Abrir / baixar"}</button>;
+  useEffect(() => {
+    if (!want) return;
+    const timeout = window.setTimeout(() => { setWant(false); toast({ title: "Tempo esgotado", description: "Não foi possível gerar o link de download. Tente novamente.", variant: "destructive" }); }, 15000);
+    return () => window.clearTimeout(timeout);
+  }, [want, toast]);
+  return <button onClick={() => { setWant(true); void q.refetch(); }} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-download"><Download className="h-4 w-4" />{want ? "Gerando link..." : "Abrir / baixar"}</button>;
 }
 
 function Review({ doc, onDone }: { doc: ControlDocument; onDone: () => void }) {
