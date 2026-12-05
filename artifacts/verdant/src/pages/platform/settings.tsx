@@ -33,20 +33,21 @@ export default function SettingsPage() {
       <Panel title={<span className="inline-flex items-center gap-2"><Settings className="h-4 w-4 text-[#39845B]" />A minha conta</span>}>
         <div className="p-4 sm:p-6">
           <p className="mb-4 max-w-3xl text-[12.5px] leading-relaxed text-[#58645D]">O Clerk gere de forma segura o seu e-mail, palavra-passe e métodos de acesso. As alterações são feitas directamente no provedor de autenticação.</p>
-          <div className="w-full overflow-hidden rounded-xl border border-[#194D36]/10 bg-[#F5F9F6] [&_.cl-rootBox]:!w-full [&_.cl-card]:!w-full [&_.cl-card]:!max-w-none">
+          <div className="w-full min-w-0 overflow-visible rounded-xl border border-[#194D36]/10 bg-[#F5F9F6]">
             <UserProfile
               routing="hash"
               appearance={{
                 elements: {
-                  rootBox: "!w-full !max-w-none",
-                  card: "!w-full !max-w-none !shadow-none !border-0 !rounded-xl",
-                  profilePage: "!w-full !max-w-none",
-                  profilePageContent: "!w-full !max-w-none",
-                  scrollBox: "!w-full !max-w-none",
-                  navbar: "!w-[220px] !max-w-none !border-r !border-[#194D36]/10 !bg-white",
-                  navbarMobileMenuButton: "!border-[#194D36]/15 !text-[#194D36]",
-                  pageScrollBox: "!w-full !max-w-none !bg-white",
-                  page: "!w-full !max-w-none !bg-white",
+                  rootBox: { width: "100%", maxWidth: "none" },
+                  cardBox: { width: "100%", maxWidth: "none", boxShadow: "none", border: "0" },
+                  card: { width: "100%", maxWidth: "none", boxShadow: "none", border: "0" },
+                  profilePage: { width: "100%", maxWidth: "none" },
+                  profilePageContent: { width: "100%", maxWidth: "none" },
+                  scrollBox: { width: "100%", maxWidth: "none" },
+                  navbar: { width: "220px", maxWidth: "none", borderRight: "1px solid rgba(25,77,54,.10)", background: "#FFFFFF" },
+                  navbarMobileMenuButton: { border: "1px solid rgba(25,77,54,.15)", color: "#194D36" },
+                  pageScrollBox: { width: "100%", maxWidth: "none", padding: "1.5rem", background: "#FFFFFF", overflowX: "hidden" },
+                  page: { width: "100%", maxWidth: "none", background: "#FFFFFF" },
                 },
               }}
             />
