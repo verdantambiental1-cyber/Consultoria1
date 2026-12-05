@@ -207,10 +207,14 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
-    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
-    if (!signed.ok) { const detail = (await signed.text()).slice(0, 240); return error(502, `Supabase Storage recusou o link: ${detail || signed.statusText}`); }
-    const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de visualização.");
-    return Response.redirect(signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}`, 302);
+    const file = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
+    if (!file.ok) { const detail = (await file.text()).slice(0, 240); return error(502, `Supabase Storage recusou o arquivo: ${detail || file.statusText}`); }
+    const headers = new Headers({ "Cache-Control": "private, no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(String(document.filename ?? "documento"))}` });
+    const contentType = file.headers.get("content-type") || String(document.content_type ?? "application/octet-stream");
+    const contentLength = file.headers.get("content-length");
+    headers.set("Content-Type", contentType);
+    if (contentLength) headers.set("Content-Length", contentLength);
+    return new Response(file.body, { status: 200, headers });
   }
   if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
     allowed(a, "documents", true);
