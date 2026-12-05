@@ -198,7 +198,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
-    if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
+    if (!signed.ok) { const detail = (await signed.text()).slice(0, 240); return error(502, `Supabase Storage recusou o link: ${detail || signed.statusText}`); }
     const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de download.");
     return json({ url: signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}` });
   }
@@ -208,7 +208,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
-    if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
+    if (!signed.ok) { const detail = (await signed.text()).slice(0, 240); return error(502, `Supabase Storage recusou o link: ${detail || signed.statusText}`); }
     const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de visualização.");
     return Response.redirect(signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}`, 302);
   }

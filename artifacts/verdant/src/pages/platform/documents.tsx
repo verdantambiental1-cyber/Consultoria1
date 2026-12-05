@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } 
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Download, FileText, History, Loader2, Plus, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import {
-  getGetControlDownloadQueryKey, useCompleteControlUpload, useGetControlDownload, useListControlDocuments,
+  getControlDownload, useCompleteControlUpload, useListControlDocuments,
   useRequestControlUpload, useUpdateControlDocument, useValidateControlDocument, type ControlDocument, type DocumentMetadata, type ExtractedCondition,
 } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -105,20 +105,25 @@ function UploadDialog({ open, onOpenChange, replaces }: { open: boolean; onOpenC
 
 function DownloadButton({ doc }: { doc: ControlDocument }) {
   const { companyId } = usePlatform();
-  const [want, setWant] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { toast } = useToast();
-  const q = useGetControlDownload(companyId, doc.id, { query: { enabled: want, queryKey: getGetControlDownloadQueryKey(companyId, doc.id), staleTime: 0, gcTime: 0 } });
-  useEffect(() => {
-    if (!want) return;
-    if (q.data?.url) { window.open(q.data.url, "_blank", "noopener,noreferrer"); setWant(false); }
-    if (q.isError) { toast({ title: "Falha ao gerar link", description: errMsg(q.error), variant: "destructive" }); setWant(false); }
-  }, [want, q.data, q.isError, q.error, toast]);
-  useEffect(() => {
-    if (!want) return;
-    const timeout = window.setTimeout(() => { setWant(false); toast({ title: "Tempo esgotado", description: "Não foi possível gerar o link de download. Tente novamente.", variant: "destructive" }); }, 15000);
-    return () => window.clearTimeout(timeout);
-  }, [want, toast]);
-  return <button onClick={() => { setWant(true); void q.refetch(); }} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-download"><Download className="h-4 w-4" />{want ? "Gerando link..." : "Abrir / baixar"}</button>;
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await Promise.race([
+        getControlDownload(companyId, doc.id),
+        new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("O servidor demorou demasiado para gerar o link.")), 15000)),
+      ]);
+      if (!result?.url) throw new Error("O armazenamento não devolveu um link válido.");
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (cause) {
+      toast({ title: "Falha ao gerar link", description: errMsg(cause), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <button onClick={() => void download()} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-download"><Download className="h-4 w-4" />{busy ? "Gerando link..." : "Abrir / baixar"}</button>;
 }
 
 function Review({ doc, onDone }: { doc: ControlDocument; onDone: () => void }) {
