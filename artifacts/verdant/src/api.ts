@@ -27,6 +27,9 @@ interface Env {
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   R2_DOCUMENTS_BUCKET?: R2Bucket;
+  SUPABASE_URL?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
 interface R2Bucket {
@@ -48,8 +51,11 @@ const asArray = (value: unknown): string[] => Array.isArray(value) ? value.map(S
 const asObject = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const parseJson = (value: unknown, fallback: unknown = {}) => { try { return value == null ? fallback : JSON.parse(String(value)); } catch { return fallback; } };
 const row = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c) => String(c).toUpperCase()), typeof value === "string" && /^[{[]/.test(value) ? parseJson(value) : value]));
-const uploadToken = (filename: string) => `${id()}_${btoa(unescape(encodeURIComponent(filename))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
-const filenameFromUploadToken = (token: string) => { try { const encoded = token.split("_").slice(1).join("_").replaceAll("-", "+").replaceAll("_", "/"); return decodeURIComponent(escape(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)))); } catch { return "documento"; } };
+const uploadToken = (filename: string, size: number, contentType: string) => `${id()}_${btoa(unescape(encodeURIComponent(JSON.stringify({ filename, size, contentType })))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+const uploadInfo = (token: string) => { try { const encoded = token.split("_").slice(1).join("_").replaceAll("-", "+").replaceAll("_", "/"); return JSON.parse(decodeURIComponent(escape(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4))))) as { filename?: string; size?: number; contentType?: string }; } catch { return {}; } };
+function storageConfigured(env: Env) { return Boolean(env.SUPABASE_URL && (env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY)); }
+function storageHeaders(env: Env, extra: Record<string, string> = {}) { const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || ""; return { apikey: key, Authorization: `Bearer ${key}`, ...extra }; }
+function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 
 function db(env: Env): D1Database {
   if (!env.DB) throw new Error("D1 não está configurado neste Worker.");
@@ -163,14 +169,13 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "documents" && request.method === "POST") {
     allowed(a, "documents", true);
-    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar uploads.");
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado. Configure o Supabase Storage no Worker.");
     const body = asObject(await request.json()); const uploadId = String(body.uploadId ?? "");
     if (!uploadId) return error(400, "Identificador de upload ausente.");
-    const objectPath = `companies/${companyId}/${uploadId}`; const object = await env.R2_DOCUMENTS_BUCKET.head(objectPath);
-    if (!object) return error(404, "Arquivo enviado não foi encontrado no armazenamento.");
+    const objectPath = `companies/${companyId}/${uploadId}`; const info = uploadInfo(uploadId);
     const metadata = asObject(body); const replacesId = body.replacesId ? String(body.replacesId) : null;
     const previous = replacesId ? await db(env).prepare("SELECT id,version FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
-    const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = filenameFromUploadToken(uploadId); const contentType = String(object.httpMetadata?.contentType ?? "application/octet-stream"); const size = Number(object.size ?? 0);
+    const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = String(info.filename ?? "documento"); const contentType = String(info.contentType ?? "application/octet-stream"); const size = Number(info.size ?? 0);
     await db(env).prepare("INSERT INTO vc_documents(id,company_id,unit_id,name,category,number,responsible,issued_at,expires_at,notes,filename,object_path,content_type,size,version,previous_id,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'Aguardando análise')").bind(documentId, companyId, metadata.unitId ?? null, String(metadata.name ?? filename), String(metadata.category ?? "Outros"), String(metadata.number ?? ""), String(metadata.responsible ?? ""), metadata.issuedAt ?? null, metadata.expiresAt ?? null, String(metadata.notes ?? ""), filename, objectPath, contentType, size, version, replacesId).run();
     const saved = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(documentId).first<Record<string, unknown>>(); return json(cleanDocument(saved ?? {}), { status: 201 });
   }
@@ -190,17 +195,21 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     allowed(a, "documents");
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
-    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar downloads.");
-    return json({ url: new URL(`/api/control/${companyId}/documents/${segments[2]}/view`, request.url).toString() });
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
+    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${encodeURIComponent(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }) });
+    if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
+    const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de download.");
+    return json({ url: signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}` });
   }
   if (segments[1] === "documents" && segments[2] && segments[3] === "view" && request.method === "GET") {
     allowed(a, "documents");
     const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
-    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado.");
-    const object = await env.R2_DOCUMENTS_BUCKET.get(String(document.object_path)); if (!object) return error(404, "Arquivo não encontrado no armazenamento.");
-    const headers = new Headers({ "Content-Type": String(document.content_type ?? "application/octet-stream"), "Content-Disposition": `inline; filename="${String(document.filename ?? "documento").replace(/["\\\r\n]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-    return new Response(object.body, { headers });
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
+    const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${encodeURIComponent(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }) });
+    if (!signed.ok) return error(502, "Não foi possível gerar o link privado do documento.");
+    const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de visualização.");
+    return Response.redirect(signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}`, 302);
   }
   if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
     allowed(a, "documents", true);
@@ -214,17 +223,18 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "uploads" && request.method === "POST") {
     allowed(a, "documents", true);
-    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar uploads.");
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado. Configure o Supabase Storage no Worker.");
     const body = asObject(await request.json()); const filename = String(body.filename ?? "").trim(); const size = Number(body.size ?? 0); const contentType = String(body.contentType ?? "application/octet-stream");
     if (!filename || !Number.isFinite(size) || size < 1 || size > 20971520) return error(400, "Arquivo inválido ou superior a 20 MB.");
-    const uploadId = uploadToken(filename); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
+    const uploadId = uploadToken(filename, size, contentType); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
   }
   if (segments[1] === "uploads" && segments[2] && request.method === "PUT") {
     allowed(a, "documents", true);
-    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado.");
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     if (!request.body) return error(400, "Arquivo vazio.");
     const objectPath = `companies/${companyId}/${segments[2]}`;
-    await env.R2_DOCUMENTS_BUCKET.put(objectPath, request.body, { httpMetadata: { contentType: request.headers.get("content-type") ?? "application/octet-stream" } });
+    const upload = await fetch(storageUrl(env, `object/verdant-control-documents/${encodeURIComponent(objectPath)}`), { method: "POST", headers: storageHeaders(env, { "Content-Type": request.headers.get("content-type") ?? "application/octet-stream", "x-upsert": "false" }), body: request.body });
+    if (!upload.ok) return error(502, "O Supabase recusou o arquivo enviado.");
     return new Response(null, { status: 204 });
   }
   if (segments[1] === "alerts" && request.method === "GET") {
@@ -246,7 +256,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     for (const notification of notifications.results) { const attempts = await db(env).prepare("SELECT attempt_number,recipient,cc,status,provider_id,error,started_at,finished_at FROM vc_notification_attempts WHERE notification_id=?1 ORDER BY attempt_number").bind(notification.id).all<Record<string, unknown>>(); output.push(cleanNotification(notification, attempts.results)); } return json(output);
   }
   if (segments[1] === "integrations" && request.method === "GET") {
-    allowed(a, "alerts"); const state = await db(env).prepare("SELECT last_run FROM vc_worker_state WHERE key='alerts' LIMIT 1").first<Record<string, unknown>>(); return json({ storage: Boolean(env.R2_DOCUMENTS_BUCKET), ai: false, email: Boolean(env.RESEND_API_KEY), sender: env.RESEND_FROM_EMAIL ?? "", workerLastRun: state?.last_run ?? null, notice: env.RESEND_API_KEY ? "O Resend está configurado para notificações." : "As regras podem ser configuradas, mas o envio de e-mail permanece bloqueado até RESEND_API_KEY ser configurada." });
+    allowed(a, "alerts"); const state = await db(env).prepare("SELECT last_run FROM vc_worker_state WHERE key='alerts' LIMIT 1").first<Record<string, unknown>>(); return json({ storage: storageConfigured(env), ai: false, email: Boolean(env.RESEND_API_KEY), sender: env.RESEND_FROM_EMAIL ?? "", workerLastRun: state?.last_run ?? null, notice: env.RESEND_API_KEY ? "O Resend está configurado para notificações." : "As regras podem ser configuradas, mas o envio de e-mail permanece bloqueado até RESEND_API_KEY ser configurada." });
   }
   return error(404, "Endpoint não encontrado.");
 }
