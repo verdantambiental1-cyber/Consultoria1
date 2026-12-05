@@ -140,6 +140,33 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
   return <button onClick={() => void download()} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-download"><Download className="h-4 w-4" />{busy ? "Gerando link..." : "Abrir / baixar"}</button>;
 }
 
+type DocumentDependencies = { documents: { id: string; name: string; filename: string; version: number }[]; records: { id: string; title: string; kind: string }[]; alerts: { id: string; subject: string }[] };
+function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: () => void }) {
+  const { companyId } = usePlatform();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const dependencies = await customFetch<DocumentDependencies>(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/dependencies`, { method: "GET" });
+      const lines = [`Serão eliminadas definitivamente ${dependencies.documents.length} versão(ões) do documento e os respetivos ficheiros no Supabase.`];
+      if (dependencies.records.length) lines.push(`Também serão eliminados ${dependencies.records.length} registo(s) relacionado(s): ${dependencies.records.map((record) => record.title).join(", ")}.`);
+      if (dependencies.alerts.length) lines.push(`Também serão eliminados ${dependencies.alerts.length} alerta(s): ${dependencies.alerts.map((alert) => alert.subject).join(", ")}.`);
+      lines.push("Esta ação não pode ser desfeita. Deseja continuar?");
+      if (!window.confirm(lines.join("\n\n"))) return;
+      await customFetch(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });
+      invalidateCompany(qc, companyId);
+      toast({ title: "Documento excluído", description: "O documento, as versões e os vínculos relacionados foram removidos." });
+      onDone();
+    } catch (cause) {
+      toast({ title: "Falha ao excluir documento", description: errMsg(cause), variant: "destructive" });
+    } finally { setBusy(false); }
+  };
+  return <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>;
+}
+
 function Review({ doc, onDone }: { doc: ControlDocument; onDone: () => void }) {
   const { companyId } = usePlatform();
   const qc = useQueryClient();
@@ -219,6 +246,7 @@ function DocSheet({ doc, all, onClose, onReplace }: { doc: ControlDocument | nul
           <DownloadButton doc={doc} />
           <span className="rounded-full bg-[#F5F9F6] px-3 py-2 text-[12px] font-semibold text-[#58645D]" role="status">Análise automática pausada</span>
           <button onClick={() => onReplace(doc)} className={btnClass("outline", "py-2 px-4 text-[13px]")} data-testid="button-replace"><RefreshCw className="h-4 w-4" />Substituir arquivo</button>
+          <DeleteDocumentButton doc={doc} onDone={onClose} />
         </div>
         {doc.error && <p role="alert" className="mt-3 rounded-lg bg-[#FBE7E4] px-3 py-2 text-[13px] text-[#7E2A22]">{doc.error}</p>}
         <div className="mt-5 flex gap-1 border-b border-[#194D36]/10">{([["review", "Validação da IA"], ["meta", "Metadados"], ["versions", "Versões"]] as const).map(([k, l]) => <button key={k} disabled={k === "review" && !doc.analysis} onClick={() => setTab(k)} className={cn("-mb-px border-b-2 px-3 py-2 text-[13px] font-semibold disabled:opacity-40", tab === k ? "border-[#194D36] text-[#194D36]" : "border-transparent text-[#58645D]")}>{l}</button>)}</div>

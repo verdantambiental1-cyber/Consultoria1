@@ -124,6 +124,36 @@ function cleanNotification(r: Record<string, unknown>, attempts: Record<string, 
 function documentVisible(a: Access, document: Record<string, unknown>) {
   return visible(a, (document.unit_id as string | null) ?? null) && (a.platformAdmin || a.role === "company_admin" || !a.modules.length || a.modules.includes("documents"));
 }
+async function documentFamily(database: D1Database, companyId: string, documentId: string) {
+  const result = await database.prepare("SELECT * FROM vc_documents WHERE company_id=?1 ORDER BY created_at ASC").bind(companyId).all<Record<string, unknown>>();
+  const all = result.results;
+  const ids = new Set([documentId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const document of all) {
+      if (document.previous_id && ids.has(String(document.previous_id)) && !ids.has(String(document.id))) {
+        ids.add(String(document.id)); changed = true;
+      }
+      if (document.id && ids.has(String(document.id)) && document.previous_id && !ids.has(String(document.previous_id))) {
+        ids.add(String(document.previous_id)); changed = true;
+      }
+    }
+  }
+  return all.filter((document) => ids.has(String(document.id)));
+}
+function recordUsesDocuments(record: Record<string, unknown>, ids: Set<string>) {
+  if (record.document_id && ids.has(String(record.document_id))) return true;
+  const data = asObject(parseJson(record.data, {}));
+  const relatedIds = [...asArray(data.documentIds), ...(data.documentId ? [String(data.documentId)] : [])];
+  return relatedIds.some((documentId) => ids.has(documentId));
+}
+async function documentDependencies(database: D1Database, companyId: string, documents: Record<string, unknown>[]) {
+  const ids = new Set(documents.map((document) => String(document.id)));
+  const records = (await database.prepare("SELECT id,title,kind,document_id,data FROM vc_records WHERE company_id=?1 AND archived=0").bind(companyId).all<Record<string, unknown>>()).results.filter((record) => recordUsesDocuments(record, ids));
+  const alerts = (await database.prepare("SELECT id,target_id,target_type,subject,message FROM vc_alerts WHERE company_id=?1 AND target_type='document'").bind(companyId).all<Record<string, unknown>>()).results.filter((alert) => ids.has(String(alert.target_id)));
+  return { ids, records, alerts };
+}
 function notificationTargetTitle(targetType: string, targetId: string, document: Record<string, unknown> | null, record: Record<string, unknown> | null) {
   return targetType === "document" ? String(document?.name ?? "Documento") : String(record?.title ?? "Obrigação");
 }
@@ -173,6 +203,43 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     allowed(a, "documents");
     const result = await db(env).prepare("SELECT * FROM vc_documents WHERE company_id=?1 ORDER BY created_at DESC").bind(companyId).all<Record<string, unknown>>();
     return json(result.results.filter((document) => documentVisible(a, document)).map(cleanDocument));
+  }
+  if (segments[1] === "documents" && segments[2] && segments[3] === "dependencies" && request.method === "GET") {
+    allowed(a, "documents");
+    const selected = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!selected || !documentVisible(a, selected)) return error(404, "Documento não encontrado.");
+    const family = await documentFamily(db(env), companyId, segments[2]);
+    const dependencies = await documentDependencies(db(env), companyId, family);
+    return json({
+      documents: family.map((document) => ({ id: document.id, name: document.name, filename: document.filename, version: document.version })),
+      records: dependencies.records.map((record) => ({ id: record.id, title: record.title, kind: record.kind })),
+      alerts: dependencies.alerts.map((alert) => ({ id: alert.id, subject: alert.subject || "Alerta sem assunto" })),
+    });
+  }
+  if (segments[1] === "documents" && segments[2] && request.method === "DELETE") {
+    allowed(a, "documents", true);
+    const selected = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!selected || !documentVisible(a, selected)) return error(404, "Documento não encontrado.");
+    const family = await documentFamily(db(env), companyId, segments[2]);
+    const dependencies = await documentDependencies(db(env), companyId, family);
+    const alertIds = dependencies.alerts.map((alert) => String(alert.id));
+    const recordIds = dependencies.records.map((record) => String(record.id));
+    for (const document of family) {
+      if (document.object_path) await deleteStorageObject(env, String(document.object_path));
+    }
+    const statements: D1Statement[] = [];
+    for (const alertId of alertIds) {
+      statements.push(db(env).prepare("DELETE FROM vc_notification_attempts WHERE notification_id IN (SELECT id FROM vc_notifications WHERE alert_id=?1)").bind(alertId));
+      statements.push(db(env).prepare("DELETE FROM vc_notifications WHERE alert_id=?1").bind(alertId));
+      statements.push(db(env).prepare("DELETE FROM vc_alerts WHERE id=?1 AND company_id=?2").bind(alertId, companyId));
+    }
+    for (const recordId of recordIds) {
+      statements.push(db(env).prepare("DELETE FROM vc_links WHERE from_id=?1 OR to_id=?1").bind(recordId));
+      statements.push(db(env).prepare("DELETE FROM vc_records WHERE id=?1 AND company_id=?2").bind(recordId, companyId));
+    }
+    for (const document of family) statements.push(db(env).prepare("DELETE FROM vc_documents WHERE id=?1 AND company_id=?2").bind(document.id, companyId));
+    if (statements.length) await db(env).batch(statements);
+    return json({ deletedDocuments: family.length, deletedRecords: recordIds.length, deletedAlerts: alertIds.length });
   }
   if (segments[1] === "documents" && request.method === "POST") {
     allowed(a, "documents", true);
