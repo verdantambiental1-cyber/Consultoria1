@@ -150,7 +150,7 @@ function recordUsesDocuments(record: Record<string, unknown>, ids: Set<string>) 
 }
 async function documentDependencies(database: D1Database, companyId: string, documents: Record<string, unknown>[]) {
   const ids = new Set(documents.map((document) => String(document.id)));
-  const records = (await database.prepare("SELECT id,title,kind,document_id,data FROM vc_records WHERE company_id=?1 AND archived=0").bind(companyId).all<Record<string, unknown>>()).results.filter((record) => recordUsesDocuments(record, ids));
+  const records = (await database.prepare("SELECT id,title,kind,document_id,data FROM vc_records WHERE company_id=?1").bind(companyId).all<Record<string, unknown>>()).results.filter((record) => recordUsesDocuments(record, ids));
   const alerts = (await database.prepare("SELECT id,target_id,target_type,subject,message FROM vc_alerts WHERE company_id=?1 AND target_type='document'").bind(companyId).all<Record<string, unknown>>()).results.filter((alert) => ids.has(String(alert.target_id)));
   return { ids, records, alerts };
 }
