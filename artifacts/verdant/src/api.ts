@@ -31,6 +31,7 @@ interface Env {
 
 interface R2Bucket {
   put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string, options?: Record<string, unknown>): Promise<unknown>;
+  head(key: string): Promise<{ size?: number; httpMetadata?: Record<string, unknown> } | null>;
   get(key: string): Promise<{ body: ReadableStream; httpEtag?: string; httpMetadata?: Record<string, unknown> } | null>;
 }
 
@@ -47,6 +48,8 @@ const asArray = (value: unknown): string[] => Array.isArray(value) ? value.map(S
 const asObject = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const parseJson = (value: unknown, fallback: unknown = {}) => { try { return value == null ? fallback : JSON.parse(String(value)); } catch { return fallback; } };
 const row = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c) => String(c).toUpperCase()), typeof value === "string" && /^[{[]/.test(value) ? parseJson(value) : value]));
+const uploadToken = (filename: string) => `${id()}_${btoa(unescape(encodeURIComponent(filename))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+const filenameFromUploadToken = (token: string) => { try { const encoded = token.split("_").slice(1).join("_").replaceAll("-", "+").replaceAll("_", "/"); return decodeURIComponent(escape(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)))); } catch { return "documento"; } };
 
 function db(env: Env): D1Database {
   if (!env.DB) throw new Error("D1 não está configurado neste Worker.");
@@ -158,6 +161,19 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const result = await db(env).prepare("SELECT * FROM vc_documents WHERE company_id=?1 ORDER BY created_at DESC").bind(companyId).all<Record<string, unknown>>();
     return json(result.results.filter((document) => documentVisible(a, document)).map(cleanDocument));
   }
+  if (segments[1] === "documents" && request.method === "POST") {
+    allowed(a, "documents", true);
+    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar uploads.");
+    const body = asObject(await request.json()); const uploadId = String(body.uploadId ?? "");
+    if (!uploadId) return error(400, "Identificador de upload ausente.");
+    const objectPath = `companies/${companyId}/${uploadId}`; const object = await env.R2_DOCUMENTS_BUCKET.head(objectPath);
+    if (!object) return error(404, "Arquivo enviado não foi encontrado no armazenamento.");
+    const metadata = asObject(body); const replacesId = body.replacesId ? String(body.replacesId) : null;
+    const previous = replacesId ? await db(env).prepare("SELECT id,version FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
+    const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = filenameFromUploadToken(uploadId); const contentType = String(object.httpMetadata?.contentType ?? "application/octet-stream"); const size = Number(object.size ?? 0);
+    await db(env).prepare("INSERT INTO vc_documents(id,company_id,unit_id,name,category,number,responsible,issued_at,expires_at,notes,filename,object_path,content_type,size,version,previous_id,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'Aguardando análise')").bind(documentId, companyId, metadata.unitId ?? null, String(metadata.name ?? filename), String(metadata.category ?? "Outros"), String(metadata.number ?? ""), String(metadata.responsible ?? ""), metadata.issuedAt ?? null, metadata.expiresAt ?? null, String(metadata.notes ?? ""), filename, objectPath, contentType, size, version, replacesId).run();
+    const saved = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(documentId).first<Record<string, unknown>>(); return json(cleanDocument(saved ?? {}), { status: 201 });
+  }
   if (segments[1] === "documents" && segments[2] && request.method === "PATCH") {
     allowed(a, "documents", true);
     const existing = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
@@ -177,6 +193,15 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar downloads.");
     return json({ url: new URL(`/api/control/${companyId}/documents/${segments[2]}/view`, request.url).toString() });
   }
+  if (segments[1] === "documents" && segments[2] && segments[3] === "view" && request.method === "GET") {
+    allowed(a, "documents");
+    const document = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+    if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
+    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado.");
+    const object = await env.R2_DOCUMENTS_BUCKET.get(String(document.object_path)); if (!object) return error(404, "Arquivo não encontrado no armazenamento.");
+    const headers = new Headers({ "Content-Type": String(document.content_type ?? "application/octet-stream"), "Content-Disposition": `inline; filename="${String(document.filename ?? "documento").replace(/["\\\r\n]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    return new Response(object.body, { headers });
+  }
   if (segments[1] === "documents" && segments[2] && segments[3] === "validate" && request.method === "POST") {
     allowed(a, "documents", true);
     const existing = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
@@ -192,7 +217,15 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado. Crie o bucket R2 para activar uploads.");
     const body = asObject(await request.json()); const filename = String(body.filename ?? "").trim(); const size = Number(body.size ?? 0); const contentType = String(body.contentType ?? "application/octet-stream");
     if (!filename || !Number.isFinite(size) || size < 1 || size > 20971520) return error(400, "Arquivo inválido ou superior a 20 MB.");
-    const uploadId = id(); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
+    const uploadId = uploadToken(filename); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
+  }
+  if (segments[1] === "uploads" && segments[2] && request.method === "PUT") {
+    allowed(a, "documents", true);
+    if (!env.R2_DOCUMENTS_BUCKET) return error(503, "O armazenamento de documentos ainda não está configurado.");
+    if (!request.body) return error(400, "Arquivo vazio.");
+    const objectPath = `companies/${companyId}/${segments[2]}`;
+    await env.R2_DOCUMENTS_BUCKET.put(objectPath, request.body, { httpMetadata: { contentType: request.headers.get("content-type") ?? "application/octet-stream" } });
+    return new Response(null, { status: 204 });
   }
   if (segments[1] === "alerts" && request.method === "GET") {
     allowed(a, "alerts"); const result = await db(env).prepare("SELECT * FROM vc_alerts WHERE company_id=?1 ORDER BY created_at DESC").bind(companyId).all<Record<string, unknown>>(); return json(result.results.map(cleanAlert));

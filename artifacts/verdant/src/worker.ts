@@ -7,6 +7,7 @@ interface AssetsBinding {
 interface Env {
   ASSETS: AssetsBinding;
   DB?: unknown;
+  R2_DOCUMENTS_BUCKET?: unknown;
   CLERK_SECRET_KEY?: string;
   CLERK_PUBLISHABLE_KEY?: string;
   VITE_CLERK_PUBLISHABLE_KEY?: string;
