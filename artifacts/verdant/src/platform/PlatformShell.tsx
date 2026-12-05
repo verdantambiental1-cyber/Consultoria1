@@ -29,7 +29,7 @@ const navigation = [
   { href: "/controle/ibama", label: "IBAMA", icon: Leaf },
   { href: "/controle/monitoramentos", label: "Monitoramentos", icon: Activity },
   { href: "/controle/auditorias", label: "Auditorias", icon: ClipboardList },
-  { href: "/controle/configuracoes", label: "Configurações", icon: Settings },
+  { href: "/controle/configuracoes", label: "Unidades", icon: Settings },
 ];
 
 const selectClass =
