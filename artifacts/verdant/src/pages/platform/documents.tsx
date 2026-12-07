@@ -156,7 +156,8 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
       setPending(dependencies);
       setConfirmOpen(true);
     } catch (cause) {
-      console.error("document-delete-failed", cause);
+      const stage = ((cause as { data?: { stage?: string } }).data?.stage) ?? "UNKNOWN";
+      console.error("document-delete-failed", { stage, cause });
       toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
@@ -169,7 +170,8 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
       toast({ title: "Documento excluído", description: "O documento, o histórico e os vínculos relacionados foram removidos." });
       setConfirmOpen(false); setPending(null); onDone();
     } catch (cause) {
-      console.error("document-delete-failed", cause);
+      const stage = ((cause as { data?: { stage?: string } }).data?.stage) ?? "UNKNOWN";
+      console.error("document-delete-failed", { stage, cause });
       toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
