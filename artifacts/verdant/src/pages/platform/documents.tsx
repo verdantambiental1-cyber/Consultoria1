@@ -6,6 +6,7 @@ import {
   useRequestControlUpload, useUpdateControlDocument, useValidateControlDocument, type ControlDocument, type DocumentMetadata, type ExtractedCondition,
 } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { btnClass } from "@/components/site/primitives";
 import { useToast } from "@/hooks/use-toast";
@@ -71,7 +72,7 @@ function UploadDialog({ open, onOpenChange, replaces }: { open: boolean; onOpenC
       const ticket = await reqUpload.mutateAsync({ companyId, data: { filename: file.name.slice(0, 200), size: file.size, contentType: file.type || "application/octet-stream", unitId: meta.unitId ?? null } });
       setStage("put");
       const put = await fetch(ticket.uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
-      if (!put.ok) throw new Error(`O armazenamento recusou o envio (HTTP ${put.status}).`);
+      if (!put.ok) throw new Error("Não foi possível enviar o ficheiro. Tente novamente.");
       setStage("complete");
       await complete.mutateAsync({ companyId, data: { ...meta, name: meta.name.trim(), uploadId: ticket.uploadId, replacesId: replaces?.id ?? null } });
       invalidateCompany(qc, companyId);
@@ -121,8 +122,7 @@ function DownloadButton({ doc }: { doc: ControlDocument }) {
         const contentType = blob.type || "desconhecido";
         const signature = new TextDecoder().decode(await blob.slice(0, 5).arrayBuffer());
         if (!contentType.toLowerCase().includes("pdf") || signature !== "%PDF-") {
-          const preview = await blob.slice(0, 200).text();
-          throw new Error(`Resposta inválida para PDF (Content-Type: ${contentType}; início: ${preview.slice(0, 200)})`);
+          throw new Error("Não foi possível abrir este PDF. Tente descarregá-lo novamente.");
         }
       }
       const url = URL.createObjectURL(blob);
@@ -146,26 +146,40 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
   const qc = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pending, setPending] = useState<DocumentDependencies | null>(null);
   const remove = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const dependencies = await customFetch<DocumentDependencies>(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/dependencies`, { method: "GET" });
-      const lines = [`Serão eliminadas definitivamente ${dependencies.documents.length} versão(ões) do documento e os respetivos ficheiros no Supabase.`];
-      if (dependencies.records.length) lines.push(`Também serão eliminados ${dependencies.records.length} registo(s) relacionado(s): ${dependencies.records.map((record: DocumentDependencies["records"][number]) => record.title).join(", ")}.`);
-      if (dependencies.alerts.length) lines.push(`Também serão eliminados ${dependencies.alerts.length} alerta(s): ${dependencies.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.`);
-      lines.push("Esta ação não pode ser desfeita. Deseja continuar?");
-      if (!window.confirm(lines.join("\n\n"))) return;
-      await customFetch(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });
-      invalidateCompany(qc, companyId);
-      toast({ title: "Documento excluído", description: "O documento, as versões e os vínculos relacionados foram removidos." });
-      onDone();
+      setPending(dependencies);
+      setConfirmOpen(true);
     } catch (cause) {
       console.error("document-delete-failed", cause);
       toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
-  return <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>;
+  const confirmDelete = async () => {
+    if (!pending) return;
+    setBusy(true);
+    try {
+      await customFetch(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });
+      invalidateCompany(qc, companyId);
+      toast({ title: "Documento excluído", description: "O documento, o histórico e os vínculos relacionados foram removidos." });
+      setConfirmOpen(false); setPending(null); onDone();
+    } catch (cause) {
+      console.error("document-delete-failed", cause);
+      toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
+    } finally { setBusy(false); }
+  };
+  const confirmationText = pending ? [`Serão eliminados o documento, o seu histórico (${pending.documents.length} ${pending.documents.length === 1 ? "versão" : "versões"}) e o ficheiro anexo actual.`, pending.alerts.length ? `Também serão eliminados ${pending.alerts.length} alerta(s): ${pending.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.` : null, pending.records.length ? `Também serão eliminados ${pending.records.length} registo(s) relacionado(s).` : null, "Esta acção não pode ser desfeita."].filter(Boolean).join("\n\n") : "";
+  return <>
+    <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>
+    <AlertDialog open={confirmOpen} onOpenChange={(open) => !busy && setConfirmOpen(open)}>
+      <AlertDialogContent className="rounded-2xl bg-white"><AlertDialogHeader><AlertDialogTitle className="text-[#194D36]">Apagar este documento?</AlertDialogTitle><AlertDialogDescription className="whitespace-pre-line text-left text-[#58645D]">{confirmationText}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={(event) => { event.preventDefault(); void confirmDelete(); }} className="bg-[#A2332A] text-white hover:bg-[#7E2A22]">{busy ? "A apagar..." : "Apagar definitivamente"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+    </AlertDialog>
+  </>;
 }
 
 function Review({ doc, onDone }: { doc: ControlDocument; onDone: () => void }) {
