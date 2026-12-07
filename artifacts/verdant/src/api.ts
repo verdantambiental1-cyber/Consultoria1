@@ -58,10 +58,20 @@ function storageHeaders(env: Env, extra: Record<string, string> = {}) { const ke
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 async function deleteStorageObject(env: Env, objectPath: string) {
-  const response = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
-  if (!response.ok && response.status !== 404) throw new Error(`Supabase não conseguiu remover o arquivo anterior (HTTP ${response.status}).`);
-  const check = await fetch(storageUrl(env, `object/info/authenticated/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
-  if (check.ok) throw new Error("Supabase confirmou que o arquivo anterior ainda existe.");
+  const encodedPath = storageObjectPath(objectPath);
+  const infoUrl = storageUrl(env, `object/info/authenticated/verdant-control-documents/${encodedPath}`);
+  const objectUrl = storageUrl(env, `object/verdant-control-documents/${encodedPath}`);
+  const exists = await fetch(infoUrl, { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  if (!exists.ok && exists.status !== 404) throw new Error("Não foi possível verificar o arquivo armazenado. Tente novamente.");
+  if (exists.status === 404) return;
+  const response = await fetch(objectUrl, { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  if (!response.ok && response.status !== 404) {
+    const detail = response.status === 400 ? (await response.text()).toLowerCase() : "";
+    if (!detail.includes("not_found") && !detail.includes("no such key") && !detail.includes("not found")) throw new Error("Não foi possível remover o arquivo armazenado. Tente novamente.");
+  }
+  const check = await fetch(infoUrl, { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  if (check.ok) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
+  if (check.status !== 404) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
 }
 
 function db(env: Env): D1Database {
@@ -218,6 +228,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "documents" && segments[2] && request.method === "DELETE") {
     allowed(a, "documents", true);
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos não está disponível neste momento. O documento não foi excluído.");
     const selected = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
     if (!selected || !documentVisible(a, selected)) return error(404, "Documento não encontrado.");
     const family = await documentFamily(db(env), companyId, segments[2]);
