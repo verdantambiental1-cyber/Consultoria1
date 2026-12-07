@@ -6,9 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from "@/components/ui/switch";
 import { btnClass } from "@/components/site/primitives";
 import { useToast } from "@/hooks/use-toast";
-import { KINDS, type FieldDef, type Kind } from "@/platform/modules";
+import { KINDS, statusLabel, toneFor, type FieldDef, type Kind } from "@/platform/modules";
 import { errMsg, invalidateCompany, usePlatform } from "@/platform/context";
-import { DocMulti, DocSelect, Field, NativeSelect, RecordMulti, RecordSelect, inputCls } from "@/platform/ui";
+import { DocMulti, DocSelect, Field, NativeSelect, Pill, RecordMulti, RecordSelect, fmtDate, inputCls } from "@/platform/ui";
 
 type Data = Record<string, unknown>;
 interface State { title: string; description: string; status: string; unitId: string; responsible: string; dueDate: string; parentId: string; documentId: string; relatedIds: string[]; data: Data }
@@ -88,6 +88,51 @@ export function RecordDialog({ kind, record, open, onOpenChange, defaults }: { k
             <button type="submit" disabled={busy} className={btnClass("primary", "py-2.5 px-5 disabled:opacity-60")} data-testid="button-save-record">{busy && <Loader2 className="h-4 w-4 animate-spin" />}{record ? "Salvar alterações" : "Cadastrar"}</button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function reportValue(f: FieldDef, value: unknown) {
+  if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) return "—";
+  if (f.type === "boolean") return value === true ? "Sim" : "Não";
+  if (f.type === "date") return fmtDate(String(value));
+  if (f.type === "select") return f.options?.find((option) => option.value === String(value))?.label ?? String(value);
+  if (Array.isArray(value)) return value.map(String).join(", ");
+  return String(value);
+}
+
+export function RecordReportDialog({ kind, record, open, onOpenChange, unitName, parentTitle }: { kind: Kind; record?: ControlRecord | null; open: boolean; onOpenChange: (o: boolean) => void; unitName?: string; parentTitle?: string }) {
+  const def = KINDS[kind];
+  if (!record) return null;
+  const data = record.data ?? {};
+  const fields = def.fields.filter((field) => !field.showIf || field.showIf(data));
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-2xl border-[#194D36]/10 bg-white sm:max-w-3xl">
+        <DialogHeader className="border-b border-[#194D36]/8 pb-4 pr-8">
+          <p className="eyebrow">Relatório de {def.label.toLowerCase()}</p>
+          <DialogTitle className="text-[24px] font-bold text-[#194D36]">{record.title}</DialogTitle>
+          <DialogDescription className="text-[#58645D]">Visualização de leitura. Para alterar os dados, utilize a opção Editar.</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-5">
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Resumo do registo">
+            <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Status</p><Pill tone={toneFor(record.status)}>{statusLabel(kind, record.status)}</Pill></div>
+            <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Unidade</p><p className="mt-1 text-[13px] font-semibold text-[#194D36]">{unitName || "Empresa"}</p></div>
+            <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Responsável</p><p className="mt-1 text-[13px] font-semibold text-[#194D36]">{record.responsible || "—"}</p></div>
+            <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">{def.dueLabel || "Prazo"}</p><p className="mt-1 font-mono text-[13px] font-semibold text-[#194D36]">{record.dueDate ? fmtDate(record.dueDate) : "—"}</p></div>
+          </section>
+
+          {(parentTitle || record.description) && <section className="space-y-3 rounded-xl border border-[#194D36]/10 p-4">
+            {parentTitle && <div><p className="eyebrow">{def.parent?.label || "Origem vinculada"}</p><p className="mt-1 text-[13.5px] font-semibold text-[#194D36]">{parentTitle}</p></div>}
+            {record.description && <div><p className="eyebrow">{def.descriptionLabel ?? "Descrição / observações"}</p><p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[#58645D]">{record.description}</p></div>}
+          </section>}
+
+          {fields.length > 0 && <section><h3 className="mb-3 text-[14px] font-bold text-[#194D36]">Informações do {def.label.toLowerCase()}</h3><dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+            {fields.map((field) => <div key={field.key} className="min-w-0 border-b border-[#194D36]/8 pb-3"><dt className="eyebrow">{field.label}</dt><dd className="mt-1 break-words text-[13.5px] leading-relaxed text-[#194D36]">{reportValue(field, data[field.key])}</dd></div>)}
+          </dl></section>}
+        </div>
       </DialogContent>
     </Dialog>
   );

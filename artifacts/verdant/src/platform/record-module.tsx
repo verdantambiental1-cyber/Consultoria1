@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, FolderOpen, GitBranch, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, FolderOpen, GitBranch, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCreateControlRecord, useDeleteControlRecord, useListControlRecords, useUpdateControlRecord, type ControlRecord } from "@workspace/api-client-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { KINDS, statusLabel, toneFor, type Kind } from "@/platform/modules";
 import { errMsg, invalidateCompany, usePlatform } from "@/platform/context";
-import { RecordDialog } from "@/platform/record-form";
+import { RecordDialog, RecordReportDialog } from "@/platform/record-form";
 import { DueChip, EmptyState, ErrorState, NativeSelect, PageHeader, Panel, Pill, SearchInput, SkeletonRows } from "@/platform/ui";
 
 export function useRecords(kind?: Kind, scoped = true) {
@@ -36,6 +36,8 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<ControlRecord | null>(null);
   const [open, setOpen] = useState(false);
+  const [viewing, setViewing] = useState<ControlRecord | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [del, setDel] = useState<ControlRecord | null>(null);
   const update = useUpdateControlRecord();
   const remove = useDeleteControlRecord();
@@ -75,7 +77,7 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
                   const parent = r.parentId ? byId.get(r.parentId) : undefined;
                   return (
                     <tr key={r.id} className="group transition-colors hover:bg-[#F5F9F6]/70" data-testid={`row-${kind}-${r.id}`}>
-                      <td className="px-5 py-3 max-w-[420px]"><button onClick={() => { setEditing(r); setOpen(true); }} className="text-left font-semibold text-[#194D36] hover:text-[#39845B]">{r.title}</button>
+                      <td className="px-5 py-3 max-w-[420px]"><button onClick={() => { setViewing(r); setReportOpen(true); }} className="text-left font-semibold text-[#194D36] hover:text-[#39845B]">{r.title}</button>
                         <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11.5px] text-[#58645D]">{summary(r) && <span className="font-mono">{summary(r)}</span>}{parent && <span className="inline-flex items-center gap-1"><GitBranch className="h-3 w-3" />{parent.title}</span>}{(r.relatedIds?.length ?? 0) > 0 && <span>{r.relatedIds!.length} vínculo(s)</span>}</div></td>
                       <td className="px-3 py-3"><Pill tone={toneFor(r.status)}>{statusLabel(kind, r.status)}</Pill></td>
                       <td className="px-3 py-3 hidden md:table-cell text-[#58645D]">{unitName(r.unitId)}</td>
@@ -84,6 +86,7 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
                       <td className="px-3 py-3 text-right">
                         <DropdownMenu><DropdownMenuTrigger className="rounded-full p-1.5 text-[#58645D] hover:bg-white hover:text-[#194D36]" aria-label="Ações" data-testid={`button-actions-${r.id}`}><MoreHorizontal className="h-4 w-4" /></DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => { setViewing(r); setReportOpen(true); }}><Eye className="h-4 w-4" />Abrir relatório</DropdownMenuItem>
                             <DropdownMenuItem onClick={() => { setEditing(r); setOpen(true); }}><Pencil className="h-4 w-4" />Editar</DropdownMenuItem>
                             {def.derive && <DropdownMenuItem onClick={() => derive(r)}><GitBranch className="h-4 w-4" />{def.derive.label}</DropdownMenuItem>}
                             {r.status === "archived" ? <DropdownMenuItem onClick={() => setArchived(r, false)}><ArchiveRestore className="h-4 w-4" />Restaurar</DropdownMenuItem> : <DropdownMenuItem onClick={() => setArchived(r, true)}><Archive className="h-4 w-4" />Arquivar</DropdownMenuItem>}
@@ -98,6 +101,7 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
         )}
       </Panel>
       <RecordDialog kind={kind} record={editing} open={open} onOpenChange={setOpen} />
+      <RecordReportDialog kind={kind} record={viewing} open={reportOpen} onOpenChange={(next) => { setReportOpen(next); if (!next) setViewing(null); }} unitName={viewing ? unitName(viewing.unitId) : undefined} parentTitle={viewing?.parentId ? byId.get(viewing.parentId)?.title : undefined} />
       <AlertDialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>
         <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir definitivamente?</AlertDialogTitle><AlertDialogDescription>"{del?.title}" será removido. Para manter o histórico, prefira arquivar.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction className="bg-[#A2332A] hover:bg-[#8A2A22]" data-testid="button-confirm-delete" onClick={() => del && remove.mutate({ companyId, id: del.id }, { onSuccess: () => { invalidateCompany(qc, companyId); toast({ title: "Registro excluído" }); setDel(null); }, onError: (e) => toast({ title: "Falha ao excluir", description: errMsg(e), variant: "destructive" }) })}>Excluir</AlertDialogAction></AlertDialogFooter>
