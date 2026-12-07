@@ -41,6 +41,10 @@ interface R2Bucket {
 
 type User = { id: string; email: string; platformAdmin: boolean };
 type Access = User & { companyId: string; role: string; unitIds: string[]; modules: string[] };
+type DeleteStage = "LOOKUP" | "STORAGE_DELETE" | "STORAGE_VERIFY" | "D1_CLEANUP";
+class DeleteStageError extends Error {
+  constructor(readonly stage: DeleteStage, message: string) { super(message); }
+}
 
 const json = (data: unknown, init: ResponseInit = {}) => Response.json(data, {
   headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...(init.headers ?? {}) },
@@ -59,22 +63,20 @@ function storageHeaders(env: Env, extra: Record<string, string> = {}) { const ke
 function storageUrl(env: Env, path: string) { return `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1/${path}`; }
 function storageObjectPath(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 async function deleteStorageObject(env: Env, objectPath: string) {
-  const encodedPath = storageObjectPath(objectPath);
-  const infoUrl = storageUrl(env, `object/info/authenticated/verdant-control-documents/${encodedPath}`);
-  const objectUrl = storageUrl(env, `object/verdant-control-documents/${encodedPath}`);
-  const exists = await fetch(infoUrl, { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
-  if (!exists.ok && exists.status !== 404) throw new Error("Não foi possível verificar o arquivo armazenado. Tente novamente.");
-  if (exists.status === 404) return;
-  const response = await fetch(objectUrl, { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  const started = Date.now();
+  const url = storageUrl(env, "object/verdant-control-documents");
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "DELETE", headers: storageHeaders(env, { "Content-Type": "application/json" }), body: JSON.stringify({ prefixes: [objectPath] }), signal: AbortSignal.timeout(10000) });
+  } catch (cause) {
+    console.error("document-delete-stage", { stage: "STORAGE_DELETE", operation: "remove-object-prefix", objectPath, durationMs: Date.now() - started, status: null, body: "", error: cause instanceof Error ? cause.message : String(cause) });
+    throw new DeleteStageError("STORAGE_DELETE", "Não foi possível remover o arquivo armazenado.");
+  }
   const body = await response.text();
-  console.info("document-storage-delete", { operation: "remove-previous-or-current", objectPath, status: response.status, body });
-  let parsed: Record<string, unknown> = {};
-  try { parsed = asObject(JSON.parse(body)); } catch { /* corpo não JSON: tratar como erro se a resposta não for 2xx */ }
-  const missing = String(parsed.statusCode ?? "") === "404" || String(parsed.error ?? "").toLowerCase() === "not_found" || String(parsed.code ?? "") === "NoSuchKey";
-  if (!response.ok && !missing) throw new Error("Não foi possível remover o arquivo armazenado. Tente novamente.");
-  const check = await fetch(infoUrl, { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
-  if (check.ok) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
-  if (check.status !== 404) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
+  const safeBody = body.slice(0, 500);
+  console.info("document-delete-stage", { stage: "STORAGE_DELETE", operation: "remove-object-prefix", objectPath, durationMs: Date.now() - started, status: response.status, body: safeBody });
+  if (!response.ok) throw new DeleteStageError("STORAGE_DELETE", "Não foi possível remover o arquivo armazenado.");
+  console.info("document-delete-stage", { stage: "STORAGE_VERIFY", operation: "delete-response-accepted", objectPath, durationMs: Date.now() - started, status: response.status, body: safeBody });
 }
 
 function db(env: Env): D1Database {
@@ -292,31 +294,49 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   if (segments[1] === "documents" && segments[2] && request.method === "DELETE") {
     allowed(a, "documents", true);
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos não está disponível neste momento. O documento não foi excluído.");
-    const selected = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
-    if (!selected || !documentVisible(a, selected)) return error(404, "Documento não encontrado.");
-    const family = await documentFamily(db(env), companyId, segments[2]);
-    const dependencies = await documentDependencies(db(env), companyId, family);
+    let selected: Record<string, unknown> | null;
+    let family: Record<string, unknown>[];
+    let dependencies: { ids: Set<string>; records: Record<string, unknown>[]; alerts: Record<string, unknown>[] };
+    try {
+      selected = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1 AND company_id=?2").bind(segments[2], companyId).first<Record<string, unknown>>();
+      if (!selected || !documentVisible(a, selected)) return error(404, "Documento não encontrado.");
+      family = await documentFamily(db(env), companyId, segments[2]);
+      dependencies = await documentDependencies(db(env), companyId, family);
+    } catch (cause) {
+      console.error("document-delete-stage", { stage: "LOOKUP", operation: "load-document-family", companyId, documentId: segments[2], error: cause instanceof Error ? cause.message : String(cause) });
+      return json({ error: "DELETE_FAILED", stage: "LOOKUP" }, { status: 500 });
+    }
     const alertIds = dependencies.alerts.map((alert) => String(alert.id));
     const recordIds = dependencies.records.map((record) => String(record.id));
     // As substituições mantêm o histórico na D1, mas removem o objecto físico anterior.
     // Portanto, só a versão seleccionada representa o ficheiro actualmente existente no Storage.
     try {
       if (selected.object_path) await deleteStorageObject(env, String(selected.object_path));
-    } catch {
-      return error(502, "Não foi possível apagar o arquivo actual. O documento não foi excluído.");
+    } catch (cause) {
+      const stage = cause instanceof DeleteStageError ? cause.stage : "STORAGE_DELETE";
+      console.error("document-delete-failed", { stage, companyId, documentId: segments[2], error: cause instanceof Error ? cause.message : String(cause) });
+      return json({ error: "DELETE_FAILED", stage }, { status: 502 });
     }
-    const statements: D1Statement[] = [];
+    const plans: { label: string; sql: string; statement: D1Statement }[] = [];
+    const add = (label: string, sql: string, ...values: unknown[]) => plans.push({ label, sql, statement: db(env).prepare(sql).bind(...values) });
     for (const alertId of alertIds) {
-      statements.push(db(env).prepare("DELETE FROM vc_notification_attempts WHERE notification_id IN (SELECT id FROM vc_notifications WHERE alert_id=?1)").bind(alertId));
-      statements.push(db(env).prepare("DELETE FROM vc_notifications WHERE alert_id=?1").bind(alertId));
-      statements.push(db(env).prepare("DELETE FROM vc_alerts WHERE id=?1 AND company_id=?2").bind(alertId, companyId));
+      add(`notification_attempts:${alertId}`, "DELETE FROM vc_notification_attempts WHERE notification_id IN (SELECT id FROM vc_notifications WHERE alert_id=?1)", alertId);
+      add(`notifications:${alertId}`, "DELETE FROM vc_notifications WHERE alert_id=?1", alertId);
+      add(`alerts:${alertId}`, "DELETE FROM vc_alerts WHERE id=?1 AND company_id=?2", alertId, companyId);
     }
     for (const recordId of recordIds) {
-      statements.push(db(env).prepare("DELETE FROM vc_links WHERE from_id=?1 OR to_id=?1").bind(recordId));
-      statements.push(db(env).prepare("DELETE FROM vc_records WHERE id=?1 AND company_id=?2").bind(recordId, companyId));
+      add(`links:${recordId}`, "DELETE FROM vc_links WHERE from_id=?1 OR to_id=?1", recordId);
+      add(`records:${recordId}`, "DELETE FROM vc_records WHERE id=?1 AND company_id=?2", recordId, companyId);
     }
-    for (const document of family) statements.push(db(env).prepare("DELETE FROM vc_documents WHERE id=?1 AND company_id=?2").bind(document.id, companyId));
-    if (statements.length) await db(env).batch(statements);
+    for (const document of family) add(`documents:${document.id}`, "DELETE FROM vc_documents WHERE id=?1 AND company_id=?2", document.id, companyId);
+    try {
+      const started = Date.now();
+      if (plans.length) await db(env).batch(plans.map((plan) => plan.statement));
+      console.info("document-delete-stage", { stage: "D1_CLEANUP", operation: "batch", companyId, documentId: segments[2], durationMs: Date.now() - started, statements: plans.length, status: "ok" });
+    } catch (cause) {
+      console.error("document-delete-stage", { stage: "D1_CLEANUP", operation: "batch", companyId, documentId: segments[2], statements: plans.map(({ label, sql }) => ({ label, sql })), error: cause instanceof Error ? cause.message : String(cause) });
+      return json({ error: "DELETE_FAILED", stage: "D1_CLEANUP" }, { status: 500 });
+    }
     return json({ deletedDocuments: family.length, deletedRecords: recordIds.length, deletedAlerts: alertIds.length });
   }
   if (segments[1] === "documents" && request.method === "POST") {
