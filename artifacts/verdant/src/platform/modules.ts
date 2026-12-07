@@ -158,7 +158,7 @@ export const KINDS: Record<Kind, KindDef> = {
   },
   monitoring: {
     kind: "monitoring", label: "Monitoramento", plural: "Monitoramentos", titleLabel: "Identificação da campanha",
-    statuses: o(["programado", "Programado"], ["coletado", "Coletado"], ["laudo_recebido", "Laudo recebido"], ["conforme", "Conforme"], ["nao_conforme", "Não conforme"], ["archived", "Arquivado"]),
+    statuses: o(["pendente", "Pendente"], ["programado", "Programado"], ["coletado", "Coletado"], ["laudo_recebido", "Laudo recebido"], ["conforme", "Conforme"], ["nao_conforme", "Não conforme"], ["archived", "Arquivado"]),
     dueLabel: "Próxima avaliação", parent: { kinds: ["condition", "license"], label: "Exigência de origem" }, documentLabel: "Relatório / laudo",
     fields: [
       { key: "type", label: "Tipo", type: "select", options: o(["ruido", "Ruído ambiental"], ["vibracao", "Vibração"], ["efluentes", "Efluentes"], ["emissoes", "Emissões atmosféricas"], ["agua", "Qualidade da água"], ["ar", "Qualidade do ar"], ["licenca", "Específico de licença"]) },
