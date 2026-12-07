@@ -237,7 +237,11 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const recordIds = dependencies.records.map((record) => String(record.id));
     // As substituições mantêm o histórico na D1, mas removem o objecto físico anterior.
     // Portanto, só a versão seleccionada representa o ficheiro actualmente existente no Storage.
-    if (selected.object_path) await deleteStorageObject(env, String(selected.object_path));
+    try {
+      if (selected.object_path) await deleteStorageObject(env, String(selected.object_path));
+    } catch {
+      return error(502, "Não foi possível apagar o arquivo actual. O documento não foi excluído.");
+    }
     const statements: D1Statement[] = [];
     for (const alertId of alertIds) {
       statements.push(db(env).prepare("DELETE FROM vc_notification_attempts WHERE notification_id IN (SELECT id FROM vc_notifications WHERE alert_id=?1)").bind(alertId));

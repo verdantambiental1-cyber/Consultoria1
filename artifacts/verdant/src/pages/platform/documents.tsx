@@ -161,7 +161,8 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
       toast({ title: "Documento excluído", description: "O documento, as versões e os vínculos relacionados foram removidos." });
       onDone();
     } catch (cause) {
-      toast({ title: "Falha ao excluir documento", description: errMsg(cause), variant: "destructive" });
+      console.error("document-delete-failed", cause);
+      toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
   return <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>;
