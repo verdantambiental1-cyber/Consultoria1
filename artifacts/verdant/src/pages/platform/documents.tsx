@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { docCategories, docStatusLabel, frequencyOptions, isDocBusy, toneFor } from "@/platform/modules";
 import { errMsg, invalidateCompany, usePlatform } from "@/platform/context";
-import { DueChip, EmptyState, ErrorState, Field, NativeSelect, PageHeader, Panel, Pill, SearchInput, SkeletonRows, fmtDate, fmtDateTime, fmtSize, inputCls } from "@/platform/ui";
+import { DueChip, EmptyState, ErrorState, Field, FileName, NativeSelect, PageHeader, Panel, Pill, SearchInput, SkeletonRows, fmtDate, fmtDateTime, fmtSize, inputCls } from "@/platform/ui";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff,.xls,.xlsx,.csv,.doc,.docx,.zip";
 const MAX = 20971520;
@@ -22,7 +22,7 @@ const emptyMeta = (unitId: string | null): DocumentMetadata => ({ name: "", cate
 function MetaFields({ m, set }: { m: DocumentMetadata; set: (m: DocumentMetadata) => void }) {
   const { units } = usePlatform();
   const u = (k: keyof DocumentMetadata, v: string) => set({ ...m, [k]: (k === "issuedAt" || k === "expiresAt" || k === "unitId") ? v || null : v });
-  return <div className="grid gap-4 sm:grid-cols-2">
+  return <div className="grid min-w-0 grid-cols-1 gap-4 min-[480px]:grid-cols-2">
     <Field label="Nome do documento" full htmlFor="m-name"><input id="m-name" value={m.name} onChange={(e) => u("name", e.target.value)} className={inputCls} maxLength={300} data-testid="input-doc-name" /></Field>
     <Field label="Categoria" htmlFor="m-cat"><NativeSelect id="m-cat" value={m.category} onChange={(v) => u("category", v)} options={docCategories.map((c) => ({ value: c, label: c }))} testId="select-doc-category" /></Field>
     <Field label="Unidade" htmlFor="m-unit"><NativeSelect id="m-unit" value={m.unitId ?? ""} onChange={(v) => u("unitId", v)} options={units.map((x) => ({ value: x.id, label: x.title }))} placeholder="Empresa (todas)" /></Field>
@@ -85,19 +85,19 @@ function UploadDialog({ open, onOpenChange, replaces }: { open: boolean; onOpenC
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl rounded-2xl bg-white">
+      <DialogContent className="box-border w-[calc(100vw-2rem)] max-w-[min(640px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto rounded-2xl bg-white p-5 sm:p-6">
         <DialogHeader><p className="eyebrow">{replaces ? `Substituir versão ${replaces.version}` : "Upload"}</p><DialogTitle className="text-[22px] font-bold text-[#194D36]">{replaces ? "Enviar nova versão" : "Enviar documento"}</DialogTitle><DialogDescription>O arquivo vai direto para o armazenamento privado da empresa. Máximo de 20 MB.</DialogDescription></DialogHeader>
-        <form onSubmit={submit} className="space-y-5">
+        <form onSubmit={submit} className="min-w-0 space-y-5">
           <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop} onClick={() => inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
             className={cn("cursor-pointer rounded-2xl border-2 border-dashed p-7 text-center transition", drag ? "border-[#39845B] bg-[#E6F2EA]" : "border-[#194D36]/15 bg-[#F5F9F6] hover:border-[#39845B]/60")} data-testid="dropzone-upload">
             <input ref={inputRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => pick(e.target.files?.[0])} data-testid="input-file" />
-            {file ? <div className="flex items-center justify-center gap-3"><FileText className="h-8 w-8 text-[#39845B]" /><div className="text-left"><p className="font-semibold text-[#194D36]">{file.name}</p><p className="font-mono text-[12px] text-[#58645D]">{fmtSize(file.size)} · {file.type || "tipo desconhecido"}</p></div></div>
+            {file ? <div className="flex min-w-0 max-w-full items-center justify-center gap-3"><FileText className="h-8 w-8 shrink-0 text-[#39845B]" /><div className="min-w-0 max-w-full flex-1 text-left"><p className="min-w-0 max-w-full font-semibold text-[#194D36]"><FileName name={file.name} /></p><p className="truncate font-mono text-[12px] text-[#58645D]">{fmtSize(file.size)} · {file.type || "tipo desconhecido"}</p></div></div>
               : <><Upload className="mx-auto h-7 w-7 text-[#39845B]" /><p className="mt-2 font-semibold text-[#194D36]">Arraste o arquivo ou clique para selecionar</p><p className="text-[12.5px] text-[#58645D]">PDF, imagens, planilhas, documentos e ZIP</p></>}
           </div>
           <MetaFields m={meta} set={setMeta} />
           {busy && <ol className="flex gap-2 text-[12px] font-mono">{(["ticket", "put", "complete"] as const).map((s, i) => { const idx = ["ticket", "put", "complete"].indexOf(stage); return <li key={s} className={cn("flex-1 rounded-full px-3 py-1.5 text-center", i < idx ? "bg-[#E6F2EA] text-[#1F6A43]" : i === idx ? "bg-[#194D36] text-white" : "bg-[#F5F9F6] text-[#58645D]")}>{["1 autorização", "2 envio do arquivo", "3 registro"][i]}</li>; })}</ol>}
-          {err && <p role="alert" className="rounded-lg bg-[#FBE7E4] px-3 py-2 text-[13px] text-[#7E2A22]">{err}</p>}
-          <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={() => onOpenChange(false)} className={btnClass("outline", "py-2.5 px-5")}>Cancelar</button><button disabled={busy} className={btnClass("primary", "py-2.5 px-5 disabled:opacity-60")} data-testid="button-upload-submit">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}Enviar</button></div>
+          {err && <p role="alert" className="max-w-full break-words rounded-lg bg-[#FBE7E4] px-3 py-2 text-[13px] text-[#7E2A22]">{err}</p>}
+          <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} onClick={() => onOpenChange(false)} className={btnClass("outline", "py-2.5 px-5")}>Cancelar</button><button disabled={busy} className={btnClass("primary", "py-2.5 px-5 disabled:opacity-60")} data-testid="button-upload-submit">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}Enviar</button></div>
         </form>
       </DialogContent>
     </Dialog>
@@ -175,7 +175,7 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
       toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
-  const confirmationText = pending ? [`Serão eliminados o documento, o seu histórico (${pending.documents.length} ${pending.documents.length === 1 ? "versão" : "versões"}) e o ficheiro anexo actual.`, pending.alerts.length ? `Também serão eliminados ${pending.alerts.length} alerta(s): ${pending.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.` : null, pending.records.length ? `Também serão eliminados ${pending.records.length} registo(s) relacionado(s).` : null, "Esta acção não pode ser desfeita."].filter(Boolean).join("\n\n") : "";
+  const confirmationText = pending ? [`Serão eliminados o documento, o seu histórico (${pending.documents.length} ${pending.documents.length === 1 ? "versão" : "versões"}) e o ficheiro anexo atual.`, pending.alerts.length ? `Também serão eliminados ${pending.alerts.length} alerta(s): ${pending.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.` : null, pending.records.length ? `Também serão eliminados ${pending.records.length} registo(s) relacionado(s).` : null, "Esta ação não pode ser desfeita."].filter(Boolean).join("\n\n") : "";
   return <>
     <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>
     <AlertDialog open={confirmOpen} onOpenChange={(open) => !busy && setConfirmOpen(open)}>
@@ -256,8 +256,8 @@ function DocSheet({ doc, all, onClose, onReplace }: { doc: ControlDocument | nul
   const busy = isDocBusy(doc.status);
   return (
     <Sheet open={!!doc} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl bg-white">
-        <SheetHeader className="text-left"><p className="eyebrow">{doc.category} · versão {doc.version}</p><SheetTitle className="text-[22px] font-bold text-[#194D36]">{doc.name}</SheetTitle><SheetDescription className="font-mono text-[12px]">{doc.filename} · {fmtSize(doc.size)} · enviado {fmtDateTime(doc.createdAt)}</SheetDescription></SheetHeader>
+      <SheetContent className="box-border w-full max-w-[min(640px,100vw)] overflow-x-hidden overflow-y-auto bg-white">
+        <SheetHeader className="min-w-0 text-left"><p className="eyebrow">{doc.category} · versão {doc.version}</p><SheetTitle className="min-w-0 max-w-full text-[22px] font-bold text-[#194D36]"><FileName name={doc.name} /></SheetTitle><SheetDescription className="min-w-0 max-w-full font-mono text-[12px]"><FileName name={doc.filename} /> · {fmtSize(doc.size)} · enviado {fmtDateTime(doc.createdAt)}</SheetDescription></SheetHeader>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Pill tone={isDocBusy(doc.status) ? "info" : toneFor(doc.status)}>{docStatusLabel[doc.status] ?? doc.status}</Pill>
           <DownloadButton doc={doc} />
@@ -270,7 +270,7 @@ function DocSheet({ doc, all, onClose, onReplace }: { doc: ControlDocument | nul
         <div className="pt-5">
           {tab === "review" && doc.analysis && <Review key={doc.id + doc.status} doc={doc} onDone={() => setTab("meta")} />}
           {tab === "meta" && meta && <form onSubmit={(e) => { e.preventDefault(); update.mutate({ companyId, id: doc.id, data: meta }, { onSuccess: () => { invalidateCompany(qc, companyId); toast({ title: "Metadados salvos" }); }, onError: (x) => toast({ title: "Falha", description: errMsg(x), variant: "destructive" }) }); }} className="space-y-4"><MetaFields m={meta} set={setMeta} /><div className="flex justify-end"><button disabled={update.isPending} className={btnClass("primary", "py-2.5 px-5")} data-testid="button-save-doc">{update.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Salvar metadados</button></div></form>}
-          {tab === "versions" && <ol className="relative space-y-3 border-l border-[#194D36]/12 pl-5">{versions.map((v) => <li key={v.id} className="relative"><span className={cn("absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full", v.id === doc.id ? "bg-[#39845B]" : "bg-[#194D36]/25")} /><p className="text-[13.5px] font-semibold">Versão {v.version} · {v.filename}</p><p className="font-mono text-[11.5px] text-[#58645D]">{fmtDateTime(v.createdAt)} · {docStatusLabel[v.status] ?? v.status}</p></li>)}</ol>}
+          {tab === "versions" && <ol className="relative min-w-0 space-y-3 border-l border-[#194D36]/12 pl-5">{versions.map((v) => <li key={v.id} className="relative min-w-0"><span className={cn("absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full", v.id === doc.id ? "bg-[#39845B]" : "bg-[#194D36]/25")} /><p className="min-w-0 max-w-full text-[13.5px] font-semibold">Versão {v.version} · <FileName name={v.filename} /></p><p className="font-mono text-[11.5px] text-[#58645D]">{fmtDateTime(v.createdAt)} · {docStatusLabel[v.status] ?? v.status}</p></li>)}</ol>}
         </div>
       </SheetContent>
     </Sheet>
@@ -309,7 +309,7 @@ export default function DocumentsPage() {
             {rows.map((d) => (
               <li key={d.id}><button onClick={() => setOpenId(d.id)} className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-3.5 text-left transition hover:bg-[#F5F9F6]/70 md:grid-cols-[auto_1fr_160px_130px_auto]" data-testid={`row-document-${d.id}`}>
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F5F9F6] text-[#39845B] ring-1 ring-[#194D36]/8">{isDocBusy(d.status) ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}</span>
-                <span className="min-w-0"><span className="block truncate font-semibold text-[#194D36]">{d.name}</span><span className="block truncate font-mono text-[11.5px] text-[#58645D]">{d.category} · {d.number || "s/ número"} · v{d.version} · {unitName(d.unitId)}</span></span>
+                <span className="min-w-0"><FileName name={d.name} className="block font-semibold text-[#194D36]" /><span className="block min-w-0 truncate font-mono text-[11.5px] text-[#58645D]">{d.category} · {d.number || "s/ número"} · v{d.version} · {unitName(d.unitId)}</span></span>
                 <span className="hidden md:block"><Pill tone={isDocBusy(d.status) ? "info" : toneFor(d.status)}>{docStatusLabel[d.status] ?? d.status}</Pill></span>
                 <span className="hidden md:block"><DueChip date={d.expiresAt} /></span>
                 <span className="flex items-center gap-1 text-[11.5px] text-[#58645D]">{d.version > 1 && <History className="h-3.5 w-3.5" />}<span className="md:hidden"><Pill tone={toneFor(d.status)}>{docStatusLabel[d.status] ?? d.status}</Pill></span><span className="hidden md:inline">{fmtDate(d.createdAt)}</span></span>

@@ -100,10 +100,21 @@ export function SearchInput({ value, onChange, placeholder = "Buscar" }: { value
   return <label className="relative flex-1 min-w-[180px]"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#58645D]/60" /><input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="h-9 w-full rounded-full border border-[#194D36]/12 bg-white pl-9 pr-3 text-[13.5px] outline-none transition focus:border-[#39845B] focus:ring-2 focus:ring-[#39845B]/15" data-testid="input-search" /></label>;
 }
 
-export const inputCls = "h-10 w-full rounded-lg border border-[#194D36]/14 bg-white px-3 text-[14px] text-[#194D36] outline-none transition placeholder:text-[#58645D]/50 focus:border-[#39845B] focus:ring-2 focus:ring-[#39845B]/15 disabled:opacity-60";
+export const inputCls = "box-border h-10 w-full max-w-full rounded-lg border border-[#194D36]/14 bg-white px-3 text-[14px] text-[#194D36] outline-none transition placeholder:text-[#58645D]/50 focus:border-[#39845B] focus:ring-2 focus:ring-[#39845B]/15 disabled:opacity-60";
+
+export function FileName({ name, className }: { name: string; className?: string }) {
+  const dot = name.lastIndexOf(".");
+  const hasExtension = dot > 0 && dot < name.length - 1;
+  const base = hasExtension ? name.slice(0, dot) : name;
+  const extension = hasExtension ? name.slice(dot) : "";
+  return <span className={cn("file-name flex min-w-0 max-w-full items-baseline", className)} title={name}>
+    <span className="base min-w-0 flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap">{base}</span>
+    {extension && <span className="ext shrink-0 whitespace-nowrap">{extension}</span>}
+  </span>;
+}
 
 export function Field({ label, hint, children, full, htmlFor }: { label: string; hint?: string; children: ReactNode; full?: boolean; htmlFor?: string }) {
-  return <div className={cn("flex flex-col gap-1.5", full && "sm:col-span-2")}><label htmlFor={htmlFor} className="text-[12.5px] font-semibold text-[#194D36]">{label}</label>{children}{hint && <p className="text-[11.5px] text-[#58645D]">{hint}</p>}</div>;
+  return <div className={cn("min-w-0 flex flex-col gap-1.5", full && "min-[480px]:col-span-2")}><label htmlFor={htmlFor} className="text-[12.5px] font-semibold text-[#194D36]">{label}</label>{children}{hint && <p className="text-[11.5px] text-[#58645D]">{hint}</p>}</div>;
 }
 
 export function NativeSelect({ value, onChange, options, placeholder = "Selecione", id, testId }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; placeholder?: string; id?: string; testId?: string }) {
