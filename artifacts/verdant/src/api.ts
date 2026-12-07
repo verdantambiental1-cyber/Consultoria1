@@ -66,11 +66,12 @@ async function deleteStorageObject(env: Env, objectPath: string) {
   if (!exists.ok && exists.status !== 404) throw new Error("Não foi possível verificar o arquivo armazenado. Tente novamente.");
   if (exists.status === 404) return;
   const response = await fetch(objectUrl, { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
-  console.info("document-storage-delete", { operation: "remove-previous-or-current", objectPath, status: response.status });
-  if (!response.ok && response.status !== 404) {
-    const detail = response.status === 400 ? (await response.text()).toLowerCase() : "";
-    if (!detail.includes("not_found") && !detail.includes("no such key") && !detail.includes("not found")) throw new Error("Não foi possível remover o arquivo armazenado. Tente novamente.");
-  }
+  const body = await response.text();
+  console.info("document-storage-delete", { operation: "remove-previous-or-current", objectPath, status: response.status, body });
+  let parsed: Record<string, unknown> = {};
+  try { parsed = asObject(JSON.parse(body)); } catch { /* corpo não JSON: tratar como erro se a resposta não for 2xx */ }
+  const missing = String(parsed.statusCode ?? "") === "404" || String(parsed.error ?? "").toLowerCase() === "not_found" || String(parsed.code ?? "") === "NoSuchKey";
+  if (!response.ok && !missing) throw new Error("Não foi possível remover o arquivo armazenado. Tente novamente.");
   const check = await fetch(infoUrl, { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
   if (check.ok) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
   if (check.status !== 404) throw new Error("Não foi possível confirmar a remoção do arquivo armazenado. Tente novamente.");
@@ -320,14 +321,14 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "documents" && request.method === "POST") {
     allowed(a, "documents", true);
-    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado. Configure o Supabase Storage no Worker.");
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está disponível neste momento.");
     const body = asObject(await request.json()); const uploadId = String(body.uploadId ?? "");
     if (!uploadId) return error(400, "Identificador de upload ausente.");
     const objectPath = `companies/${companyId}/${uploadId}`; const info = uploadInfo(uploadId);
     const metadata = asObject(body); const replacesId = body.replacesId ? String(body.replacesId) : null;
     const uploaded = await fetch(storageUrl(env, `object/info/authenticated/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
     console.info("document-storage-complete", { operation: "register", objectPathGenerated: objectPath, objectPathStored: objectPath, replacesId, uploadCheckStatus: uploaded.status });
-    if (!uploaded.ok) return error(502, `O upload não foi encontrado no Supabase (HTTP ${uploaded.status}, caminho ${objectPath}).`);
+    if (!uploaded.ok) return error(502, "Não foi possível confirmar o envio do documento. Tente novamente.");
     const previous = replacesId ? await db(env).prepare("SELECT id,version,object_path FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
     const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = String(info.filename ?? "documento"); const contentType = String(info.contentType ?? "application/octet-stream"); const size = Number(info.size ?? 0);
     await db(env).prepare("INSERT INTO vc_documents(id,company_id,unit_id,name,category,number,responsible,issued_at,expires_at,notes,filename,object_path,content_type,size,version,previous_id,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'Aguardando análise')").bind(documentId, companyId, metadata.unitId ?? null, String(metadata.name ?? filename), String(metadata.category ?? "Outros"), String(metadata.number ?? ""), String(metadata.responsible ?? ""), metadata.issuedAt ?? null, metadata.expiresAt ?? null, String(metadata.notes ?? ""), filename, objectPath, contentType, size, version, replacesId).run();
@@ -352,7 +353,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     const signed = await fetch(storageUrl(env, `object/sign/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { method: "POST", headers: { ...storageHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }), signal: AbortSignal.timeout(10000) });
-    if (!signed.ok) { const detail = (await signed.text()).slice(0, 240); return error(502, `Supabase Storage recusou o link: ${detail || signed.statusText}`); }
+    if (!signed.ok) { await signed.text(); return error(502, "Não foi possível preparar o documento para visualização. Tente novamente."); }
     const signedBody = await signed.json() as { signedURL?: string }; if (!signedBody.signedURL) return error(502, "O armazenamento não devolveu um link de download.");
     return json({ url: signedBody.signedURL.startsWith("http") ? signedBody.signedURL : `${String(env.SUPABASE_URL).replace(/\/$/, "")}/storage/v1${signedBody.signedURL}` });
   }
@@ -362,7 +363,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!document || !documentVisible(a, document)) return error(404, "Documento não encontrado.");
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     const file = await fetch(storageUrl(env, `object/authenticated/verdant-control-documents/${storageObjectPath(String(document.object_path))}`), { headers: storageHeaders(env), signal: AbortSignal.timeout(30000) });
-    if (!file.ok) { const detail = (await file.text()).slice(0, 240); return error(502, `Supabase Storage recusou o arquivo: ${detail || file.statusText}`); }
+    if (!file.ok) { await file.text(); return error(502, "Não foi possível obter o documento. Tente novamente."); }
     const bytes = await file.arrayBuffer();
     const filename = String(document.filename ?? "documento");
     if (String(document.content_type ?? "").toLowerCase().includes("pdf") || filename.toLowerCase().endsWith(".pdf")) {
@@ -390,7 +391,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
   }
   if (segments[1] === "uploads" && request.method === "POST") {
     allowed(a, "documents", true);
-    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado. Configure o Supabase Storage no Worker.");
+    if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está disponível neste momento.");
     const body = asObject(await request.json()); const filename = String(body.filename ?? "").trim(); const size = Number(body.size ?? 0); const contentType = String(body.contentType ?? "application/octet-stream");
     if (!filename || !Number.isFinite(size) || size < 1 || size > 20971520) return error(400, "Arquivo inválido ou superior a 20 MB.");
     const uploadId = uploadToken(filename, size, contentType); return json({ uploadId, uploadUrl: new URL(`/api/control/${companyId}/uploads/${uploadId}`, request.url).toString() }, { status: 201 });
@@ -403,7 +404,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     console.info("document-storage-upload", { operation: "upload", objectPathGenerated: objectPath, objectPathSent: objectPath });
     const upload = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "POST", headers: storageHeaders(env, { "Content-Type": request.headers.get("content-type") ?? "application/octet-stream", "x-upsert": "false" }), body: request.body, signal: AbortSignal.timeout(30000) });
     console.info("document-storage-upload-result", { operation: "upload", objectPathSent: objectPath, status: upload.status });
-    if (!upload.ok) return error(502, "O Supabase recusou o arquivo enviado.");
+    if (!upload.ok) return error(502, "Não foi possível enviar o documento. Tente novamente.");
     return new Response(null, { status: 204 });
   }
   if (segments[1] === "alerts" && request.method === "GET") {
