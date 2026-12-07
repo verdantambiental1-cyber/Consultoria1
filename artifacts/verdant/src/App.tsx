@@ -19,6 +19,7 @@ import ArticlePage from "@/pages/article";
 import ContactPage from "@/pages/contact";
 import { PrivacyPage, TermsPage } from "@/pages/legal";
 import NotFound from "@/pages/not-found";
+import AdminDiagnosticPage from "@/pages/admin-diagnostic";
 import DocumentsPage from "@/pages/platform/documents";
 import AlertsPage from "@/pages/platform/alerts";
 import SettingsPage from "@/pages/platform/settings";
@@ -241,6 +242,10 @@ function Router() {
         <Redirect to="/sign-in" />
       </Route>
       <Route path="/controle/*?" component={ControlRoutes} />
+      <Route path="/admin/diagnostico">
+        <Show when="signed-in"><AdminDiagnosticPage /></Show>
+        <Show when="signed-out"><Redirect to="/sign-in" /></Show>
+      </Route>
       <Route path="/" component={HomeRoute} />
       <Route component={PublicRoutes} />
     </Switch>

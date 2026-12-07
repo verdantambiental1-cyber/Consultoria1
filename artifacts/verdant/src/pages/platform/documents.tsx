@@ -152,8 +152,8 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
     try {
       const dependencies = await customFetch<DocumentDependencies>(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}/dependencies`, { method: "GET" });
       const lines = [`Serão eliminadas definitivamente ${dependencies.documents.length} versão(ões) do documento e os respetivos ficheiros no Supabase.`];
-      if (dependencies.records.length) lines.push(`Também serão eliminados ${dependencies.records.length} registo(s) relacionado(s): ${dependencies.records.map((record) => record.title).join(", ")}.`);
-      if (dependencies.alerts.length) lines.push(`Também serão eliminados ${dependencies.alerts.length} alerta(s): ${dependencies.alerts.map((alert) => alert.subject).join(", ")}.`);
+      if (dependencies.records.length) lines.push(`Também serão eliminados ${dependencies.records.length} registo(s) relacionado(s): ${dependencies.records.map((record: DocumentDependencies["records"][number]) => record.title).join(", ")}.`);
+      if (dependencies.alerts.length) lines.push(`Também serão eliminados ${dependencies.alerts.length} alerta(s): ${dependencies.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.`);
       lines.push("Esta ação não pode ser desfeita. Deseja continuar?");
       if (!window.confirm(lines.join("\n\n"))) return;
       await customFetch(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });

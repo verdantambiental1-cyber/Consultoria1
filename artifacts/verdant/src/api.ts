@@ -24,6 +24,7 @@ interface Env {
   CLERK_PUBLISHABLE_KEY?: string;
   VITE_CLERK_PUBLISHABLE_KEY?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
+  ADMIN_USER_IDS?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   R2_DOCUMENTS_BUCKET?: R2Bucket;
@@ -65,6 +66,7 @@ async function deleteStorageObject(env: Env, objectPath: string) {
   if (!exists.ok && exists.status !== 404) throw new Error("Não foi possível verificar o arquivo armazenado. Tente novamente.");
   if (exists.status === 404) return;
   const response = await fetch(objectUrl, { method: "DELETE", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+  console.info("document-storage-delete", { operation: "remove-previous-or-current", objectPath, status: response.status });
   if (!response.ok && response.status !== 404) {
     const detail = response.status === 400 ? (await response.text()).toLowerCase() : "";
     if (!detail.includes("not_found") && !detail.includes("no such key") && !detail.includes("not found")) throw new Error("Não foi possível remover o arquivo armazenado. Tente novamente.");
@@ -89,17 +91,20 @@ async function clerkUser(userId: string, env: Env): Promise<{ email: string }> {
   return { email: primary.email_address.toLowerCase() };
 }
 
-async function currentUser(request: Request, env: Env): Promise<User> {
+async function authenticatedIdentity(request: Request, env: Env): Promise<User> {
   const publishableKey = env.CLERK_PUBLISHABLE_KEY || env.VITE_CLERK_PUBLISHABLE_KEY;
-  const clerkClient = createClerkClient({
-    secretKey: env.CLERK_SECRET_KEY,
-    publishableKey,
-  });
+  const clerkClient = createClerkClient({ secretKey: env.CLERK_SECRET_KEY, publishableKey });
   const state = await clerkClient.authenticateRequest(request);
   if (!state.isAuthenticated) throw Object.assign(new Error("Entre na plataforma para continuar."), { status: 401 });
-  const auth = state.toAuth();
-  const userId = auth.userId;
+  const userId = state.toAuth().userId;
   const profile = await clerkUser(userId, env);
+  return { id: userId, email: profile.email, platformAdmin: false };
+}
+
+async function currentUser(request: Request, env: Env): Promise<User> {
+  const identity = await authenticatedIdentity(request, env);
+  const userId = identity.id;
+  const profile = { email: identity.email };
   const database = db(env);
   let existing = await database.prepare("SELECT id,email,platform_admin FROM vc_users WHERE id=?1").bind(userId).first<Record<string, unknown>>();
   const bootstrap = env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
@@ -163,6 +168,63 @@ async function documentDependencies(database: D1Database, companyId: string, doc
   const records = (await database.prepare("SELECT id,title,kind,document_id,data FROM vc_records WHERE company_id=?1").bind(companyId).all<Record<string, unknown>>()).results.filter((record) => recordUsesDocuments(record, ids));
   const alerts = (await database.prepare("SELECT id,target_id,target_type,subject,message FROM vc_alerts WHERE company_id=?1 AND target_type='document'").bind(companyId).all<Record<string, unknown>>()).results.filter((alert) => ids.has(String(alert.target_id)));
   return { ids, records, alerts };
+}
+function diagnosticPathVariants(path: string) {
+  const segments = path.split("/");
+  const once = segments.map(encodeURIComponent).join("/");
+  const twice = segments.map((segment) => encodeURIComponent(encodeURIComponent(segment))).join("/");
+  const token = segments.at(-1) ?? "";
+  const underscore = token.indexOf("_");
+  const variants = new Set([path, once, twice]);
+  if (underscore > 0) {
+    const prefix = token.slice(0, underscore);
+    const info = uploadInfo(token);
+    if (info.filename) {
+      const jsonInfo = JSON.stringify({ filename: info.filename, size: info.size, contentType: info.contentType });
+      const base64 = btoa(unescape(encodeURIComponent(jsonInfo)));
+      for (const encoded of [base64, base64.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""), base64.replaceAll("=", "")]) variants.add([...segments.slice(0, -1), `${prefix}_${encoded}`].join("/"));
+    }
+  }
+  return [...variants];
+}
+async function probeStoragePath(env: Env, path: string) {
+  const response = await fetch(storageUrl(env, `object/authenticated/verdant-control-documents/${storageObjectPath(path)}`), { headers: storageHeaders(env, { Range: "bytes=0-0" }), signal: AbortSignal.timeout(10000) });
+  if (response.ok) return { path, exists: true, status: response.status, error: null };
+  return { path, exists: false, status: response.status, error: (await response.text()).slice(0, 240) };
+}
+async function listStorageObjects(env: Env, prefix: string) {
+  const output: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const response = await fetch(storageUrl(env, "object/list/verdant-control-documents"), { method: "POST", headers: storageHeaders(env, { "Content-Type": "application/json" }), body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }), signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("Não foi possível listar os objectos do armazenamento.");
+    const page = await response.json() as Record<string, unknown>[];
+    output.push(...page);
+    if (page.length < 1000) break;
+  }
+  return output;
+}
+async function storageDiagnostic(request: Request, env: Env) {
+  if (!storageConfigured(env)) return error(503, "O armazenamento de documentos não está configurado.");
+  const identity = await authenticatedIdentity(request, env);
+  const allowedAdmins = String(env.ADMIN_USER_IDS ?? "").split(/[\s,;]+/).map((value) => value.trim().toLowerCase()).filter(Boolean);
+  if (!allowedAdmins.length || (!allowedAdmins.includes(identity.id.toLowerCase()) && !allowedAdmins.includes(identity.email))) return error(403, "Acesso não autorizado.");
+  const rows = (await db(env).prepare("SELECT id,company_id,version,previous_id,object_path,size,filename,created_at FROM vc_documents ORDER BY company_id,created_at").bind().all<Record<string, unknown>>()).results;
+  const companies = [...new Set(rows.map((row) => String(row.company_id)))];
+  const bucketObjects: Record<string, unknown>[] = [];
+  for (const companyId of companies) bucketObjects.push(...await listStorageObjects(env, `companies/${companyId}/`));
+  const referenced = new Set(rows.map((row) => String(row.object_path)));
+  const documents = [];
+  for (const row of rows) {
+    const variants = diagnosticPathVariants(String(row.object_path));
+    const probes = [];
+    let match: { path: string; exists: boolean; status: number; error: string | null } | null = null;
+    for (const variant of variants) { const probe = await probeStoragePath(env, variant); probes.push(probe); if (probe.exists && !match) match = probe; }
+    const uuidPrefix = String(row.object_path).split("/").at(-1)?.split("_")[0] ?? "";
+    const sameUuid = bucketObjects.filter((object) => String(object.name ?? "").split("/").at(-1)?.startsWith(`${uuidPrefix}_`)).map((object) => object.name);
+    documents.push({ id: row.id, companyId: row.company_id, version: row.version, previousId: row.previous_id, objectPath: row.object_path, size: row.size, filename: row.filename, createdAt: row.created_at, objectExists: Boolean(match), matchedPath: match?.path ?? null, probes, sameUuidObjects: sameUuid });
+  }
+  const listed = bucketObjects.map((object) => ({ name: object.name, size: asObject(object.metadata).size ?? object.size ?? null, createdAt: object.created_at ?? object.createdAt ?? null, referenced: referenced.has(String(object.name)), orphan: !referenced.has(String(object.name)) }));
+  return json({ documents, bucketObjects: listed, summary: { docsComObjecto: documents.filter((document) => document.objectExists).length, docsSemObjecto: documents.filter((document) => !document.objectExists).length, objectosOrfaos: listed.filter((object) => object.orphan).length } });
 }
 function notificationTargetTitle(targetType: string, targetId: string, document: Record<string, unknown> | null, record: Record<string, unknown> | null) {
   return targetType === "document" ? String(document?.name ?? "Documento") : String(record?.title ?? "Obrigação");
@@ -264,6 +326,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const objectPath = `companies/${companyId}/${uploadId}`; const info = uploadInfo(uploadId);
     const metadata = asObject(body); const replacesId = body.replacesId ? String(body.replacesId) : null;
     const uploaded = await fetch(storageUrl(env, `object/info/authenticated/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "HEAD", headers: storageHeaders(env), signal: AbortSignal.timeout(10000) });
+    console.info("document-storage-complete", { operation: "register", objectPathGenerated: objectPath, objectPathStored: objectPath, replacesId, uploadCheckStatus: uploaded.status });
     if (!uploaded.ok) return error(502, `O upload não foi encontrado no Supabase (HTTP ${uploaded.status}, caminho ${objectPath}).`);
     const previous = replacesId ? await db(env).prepare("SELECT id,version,object_path FROM vc_documents WHERE id=?1 AND company_id=?2").bind(replacesId, companyId).first<Record<string, unknown>>() : null;
     const documentId = id(); const version = previous ? Number(previous.version ?? 1) + 1 : 1; const filename = String(info.filename ?? "documento"); const contentType = String(info.contentType ?? "application/octet-stream"); const size = Number(info.size ?? 0);
@@ -337,7 +400,9 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     if (!storageConfigured(env)) return error(503, "O armazenamento de documentos ainda não está configurado.");
     if (!request.body) return error(400, "Arquivo vazio.");
     const objectPath = `companies/${companyId}/${segments[2]}`;
+    console.info("document-storage-upload", { operation: "upload", objectPathGenerated: objectPath, objectPathSent: objectPath });
     const upload = await fetch(storageUrl(env, `object/verdant-control-documents/${storageObjectPath(objectPath)}`), { method: "POST", headers: storageHeaders(env, { "Content-Type": request.headers.get("content-type") ?? "application/octet-stream", "x-upsert": "false" }), body: request.body, signal: AbortSignal.timeout(30000) });
+    console.info("document-storage-upload-result", { operation: "upload", objectPathSent: objectPath, status: upload.status });
     if (!upload.ok) return error(502, "O Supabase recusou o arquivo enviado.");
     return new Response(null, { status: 204 });
   }
@@ -369,6 +434,7 @@ export async function apiFetch(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   try {
     if (url.pathname === "/api/healthz") return json({ status: "ok" });
+    if (url.pathname === "/api/admin/storage-diagnostic" && request.method === "GET") return await storageDiagnostic(request, env);
     if (!url.pathname.startsWith("/api/control")) return error(404, "Endpoint não encontrado.");
     if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return error(403, "Origem não autorizada.");
     return await handleControl(request, env, url.pathname);
