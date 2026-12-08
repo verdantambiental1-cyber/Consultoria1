@@ -23,6 +23,7 @@ const HEADERS = [
   "Licença vinculada (ID)",
   "Licença vinculada (nome)",
   "Documento de origem (ID)",
+  "Documento de origem (nome)",
   "Número / identificação",
   "Data de referência",
   "Página no documento",
@@ -127,11 +128,12 @@ function makeInput(row: Row, existing: ControlRecord | undefined, units: { id: s
   return { input };
 }
 
-function exportRows(records: ControlRecord[], licenses: ControlRecord[], monitorings: ControlRecord[], units: { id: string; title: string }[]) {
+function exportRows(records: ControlRecord[], licenses: ControlRecord[], monitorings: ControlRecord[], units: { id: string; title: string }[], documents: { id: string; name: string; filename: string }[]) {
   return records.map((record) => {
     const license = licenses.find((item) => item.id === record.parentId);
     const linkedMonitorings = monitorings.filter((item) => record.relatedIds?.includes(item.id));
     const unit = units.find((item) => item.id === record.unitId);
+    const document = documents.find((item) => item.id === record.documentId);
     return {
       ID: record.id,
       "Resumo da exigência": record.title,
@@ -144,6 +146,7 @@ function exportRows(records: ControlRecord[], licenses: ControlRecord[], monitor
       "Licença vinculada (ID)": record.parentId ?? "",
       "Licença vinculada (nome)": license?.title ?? "",
       "Documento de origem (ID)": record.documentId ?? "",
+      "Documento de origem (nome)": document?.name || document?.filename || "",
       "Número / identificação": String(record.data?.reference ?? ""),
       "Data de referência": record.data?.referenceDate ? fmtDate(String(record.data.referenceDate)) : "",
       "Página no documento": record.data?.sourcePage ?? "",
@@ -158,18 +161,55 @@ function exportRows(records: ControlRecord[], licenses: ControlRecord[], monitor
   });
 }
 
-function downloadWorkbook(rows: Row[], filename: string) {
-  const worksheet = XLSX.utils.json_to_sheet(rows, { header: HEADERS });
-  worksheet["!cols"] = HEADERS.map((header) => ({ wch: Math.min(42, Math.max(16, header.length + 2)) }));
-  const instructions = XLSX.utils.aoa_to_sheet([
-    ["VERDANT CONTROL — Importação de condicionantes"],
-    ["Preencha uma linha por condicionante. Deixe ID vazio para criar uma nova; use um ID existente para actualizar."],
-    ["Pode usar o ID ou o nome exacto da licença, documento e monitoramento. Separe vários monitoramentos por ponto e vírgula."],
-    ["As datas aceites são AAAA-MM-DD ou DD/MM/AAAA. O sistema mostra uma pré-visualização antes de importar."],
-  ]);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Condicionantes");
-  XLSX.utils.book_append_sheet(workbook, instructions, "Instruções");
+function downloadTemplate() {
+  const link = document.createElement("a");
+  link.href = "/modelo-condicionantes.xlsx";
+  link.download = "modelo-condicionantes.xlsx";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function downloadWorkbook(rows: Row[], filename: string, units: { id: string; title: string }[], licenses: ControlRecord[], documents: { id: string; name: string; filename: string }[], monitorings: ControlRecord[]) {
+  // Usar o modelo anexado como base preserva as três folhas, estilos, validações,
+  // listas suspensas, filtros e o cabeçalho congelado do ficheiro oficial.
+  const response = await fetch("/modelo-condicionantes.xlsx");
+  if (!response.ok) throw new Error("Não foi possível obter o modelo Excel.");
+  const workbook = XLSX.read(await response.arrayBuffer(), { type: "array", cellDates: true });
+  const sheet = workbook.Sheets.Condicionantes;
+  if (!sheet) throw new Error("O modelo Excel não contém a folha Condicionantes.");
+  for (let row = 2; row <= 1000; row += 1) {
+    for (let col = 0; col < HEADERS.length; col += 1) {
+      const address = XLSX.utils.encode_cell({ r: row - 1, c: col });
+      if (sheet[address]) sheet[address].v = undefined;
+    }
+  }
+  rows.forEach((item, rowIndex) => {
+    HEADERS.forEach((header, colIndex) => {
+      const value = item[header];
+      if (value === undefined || value === null || value === "") return;
+      const address = XLSX.utils.encode_cell({ r: rowIndex + 1, c: colIndex });
+      const cell = sheet[address] ?? {};
+      cell.t = typeof value === "number" ? "n" : "s";
+      cell.v = value;
+      sheet[address] = cell;
+    });
+  });
+  sheet["!ref"] = `A1:${XLSX.utils.encode_col(HEADERS.length - 1)}${Math.max(2, rows.length + 1)}`;
+
+  const references = workbook.Sheets["Listas e referências"];
+  if (references) {
+    const columns: Array<[string, string[], string, string[]]> = [
+      ["F", units.map((item) => item.id), "G", units.map((item) => item.title)],
+      ["I", licenses.map((item) => item.id), "J", licenses.map((item) => item.title)],
+      ["L", documents.map((item) => item.id), "M", documents.map((item) => item.name || item.filename)],
+      ["O", monitorings.map((item) => item.id), "P", monitorings.map((item) => item.title)],
+    ];
+    columns.forEach(([idColumn, ids, nameColumn, names]) => {
+      ids.forEach((value, index) => { references[`${idColumn}${index + 6}`] = { t: "s", v: value }; });
+      names.forEach((value, index) => { references[`${nameColumn}${index + 6}`] = { t: "s", v: value }; });
+    });
+  }
   XLSX.writeFile(workbook, filename);
 }
 
@@ -190,8 +230,8 @@ export function ConditionBulkTools() {
   const licenses = licensesQuery.data ?? [];
   const monitorings = monitoringQuery.data ?? [];
 
-  const model = () => downloadWorkbook([], "modelo-condicionantes.xlsx");
-  const exportCurrent = () => downloadWorkbook(exportRows(conditions, licenses, monitorings, units), "condicionantes.xlsx");
+  const model = () => downloadTemplate();
+  const exportCurrent = () => void downloadWorkbook(exportRows(conditions, licenses, monitorings, units, documents), "condicionantes.xlsx", units, licenses, documents, monitorings).catch((cause) => toast({ title: "Não foi possível exportar", description: errMsg(cause), variant: "destructive" }));
 
   const readFile = async (file: File) => {
     try {
