@@ -166,7 +166,7 @@ export function RecordReportDialog({ kind, record, open, onOpenChange, unitName,
         </DialogHeader>
 
         <div className="space-y-5">
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Resumo do registo">
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Resumo do registro">
             <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Status</p><Pill tone={toneFor(record.status)}>{statusLabel(kind, record.status)}</Pill></div>
             <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Unidade</p><p className="mt-1 text-[13px] font-semibold text-[#194D36]">{unitName || "Empresa"}</p></div>
             <div className="rounded-xl bg-[#F5F9F6] p-3.5"><p className="eyebrow">Responsável</p><p className="mt-1 text-[13px] font-semibold text-[#194D36]">{record.responsible || "—"}</p></div>

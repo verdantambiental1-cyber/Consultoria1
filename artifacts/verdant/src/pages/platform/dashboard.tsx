@@ -59,7 +59,7 @@ function StatusBars({ title, kind, records }: { title: string; kind: Kind; recor
             <div className="mb-1 flex items-center justify-between gap-3 text-[12px]"><span className="flex items-center gap-2"><Pill tone={toneFor(status)}>{statusLabel(kind, status)}</Pill></span><span className="font-mono text-[#58645D]">{count}</span></div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[#F5F9F6]"><div className={cn("h-full rounded-full", toneFor(status) === "bad" ? "bg-[#B8463B]" : toneFor(status) === "warn" ? "bg-[#C98A1B]" : toneFor(status) === "ok" ? "bg-[#39845B]" : "bg-[#7A9A89]")} style={{ width: `${Math.max(5, (count / total) * 100)}%` }} /></div>
           </div>
-        )) : <p className="text-[13px] text-[#58645D]">Ainda não existem registos deste tipo.</p>}
+        )) : <p className="text-[13px] text-[#58645D]">Ainda não existem registros deste tipo.</p>}
       </div>
     </Panel>
   );
@@ -91,21 +91,21 @@ export default function DashboardPage() {
   ];
   const compliance = complianceItems.length ? Math.round((complianceItems.filter(Boolean).length / complianceItems.length) * 100) : null;
 
-  if (recordsQuery.isLoading) return <><PageHeader eyebrow="Controlo ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><SkeletonRows rows={7} /></>;
-  if (recordsQuery.isError) return <><PageHeader eyebrow="Controlo ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><ErrorState error={recordsQuery.error} onRetry={() => recordsQuery.refetch()} /></>;
+  if (recordsQuery.isLoading) return <><PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><SkeletonRows rows={7} /></>;
+  if (recordsQuery.isError) return <><PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><ErrorState error={recordsQuery.error} onRetry={() => recordsQuery.refetch()} /></>;
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Controlo ambiental" title="Dashboard ambiental" intro={`Visão geral de ${company.name}. Acompanhe o que está regular, o que se aproxima e onde é necessária atenção.`} actions={<button type="button" onClick={() => { void recordsQuery.refetch(); void documentsQuery.refetch(); }} className="inline-flex items-center gap-2 rounded-full border border-[#194D36]/15 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#194D36] hover:bg-[#F5F9F6]"><RefreshCw className="h-3.5 w-3.5" />Actualizar dados</button>} />
+      <PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro={`Visão geral de ${company.name}. Acompanhe o que está regular, o que se aproxima e onde é necessária atenção.`} actions={<button type="button" onClick={() => { void recordsQuery.refetch(); void documentsQuery.refetch(); }} className="inline-flex items-center gap-2 rounded-full border border-[#194D36]/15 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#194D36] hover:bg-[#F5F9F6]"><RefreshCw className="h-3.5 w-3.5" />Atualizar dados</button>} />
 
       <section className="grid gap-4 rounded-2xl bg-[#194D36] p-5 text-white shadow-[0_16px_40px_-26px_rgba(25,77,54,.8)] md:grid-cols-[1fr_auto] md:items-center md:p-6">
-        <div><div className="mb-2 flex items-center gap-2 text-[#B7DCC3]"><Gauge className="h-4 w-4" /><span className="font-mono text-[11px] uppercase tracking-[0.14em]">Índice de conformidade registado</span></div><p className="text-[30px] font-bold tracking-tight">{compliance === null ? "—" : `${compliance}%`}</p><p className="mt-1 max-w-xl text-[13px] leading-relaxed text-white/70">Indicador calculado a partir dos estados registados em licenças, condicionantes e monitoramentos. Não substitui a análise técnica.</p></div>
-        <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-3 md:min-w-[310px]"><div className="rounded-xl bg-white/10 p-3"><p className="font-mono text-xl font-semibold">{licenses.length}</p><p className="text-[11px] text-white/65">licenças activas</p></div><div className="rounded-xl bg-white/10 p-3"><p className="font-mono text-xl font-semibold">{conditions.length}</p><p className="text-[11px] text-white/65">condicionantes</p></div><div className="rounded-xl bg-white/10 p-3 col-span-2 sm:col-span-1"><p className="font-mono text-xl font-semibold">{monitorings.length}</p><p className="text-[11px] text-white/65">monitoramentos</p></div></div>
+        <div><div className="mb-2 flex items-center gap-2 text-[#B7DCC3]"><Gauge className="h-4 w-4" /><span className="font-mono text-[11px] uppercase tracking-[0.14em]">Índice de conformidade registrado</span></div><p className="text-[30px] font-bold tracking-tight">{compliance === null ? "—" : `${compliance}%`}</p><p className="mt-1 max-w-xl text-[13px] leading-relaxed text-white/70">Indicador calculado a partir dos estados registrados em licenças, condicionantes e monitoramentos. Não substitui a análise técnica.</p></div>
+        <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-3 md:min-w-[310px]"><div className="rounded-xl bg-white/10 p-3"><p className="font-mono text-xl font-semibold">{licenses.length}</p><p className="text-[11px] text-white/65">licenças ativas</p></div><div className="rounded-xl bg-white/10 p-3"><p className="font-mono text-xl font-semibold">{conditions.length}</p><p className="text-[11px] text-white/65">condicionantes</p></div><div className="rounded-xl bg-white/10 p-3 col-span-2 sm:col-span-1"><p className="font-mono text-xl font-semibold">{monitorings.length}</p><p className="text-[11px] text-white/65">monitoramentos</p></div></div>
       </section>
 
       <StatStrip items={[
         { label: "Vencimentos nos próximos 30 dias", value: dueSoon, tone: dueSoon ? "warn" : "ok" },
-        { label: "Registos em atraso ou não conformes", value: overdue, tone: overdue ? "bad" : "ok" },
+        { label: "Registros em atraso ou não conformes", value: overdue, tone: overdue ? "bad" : "ok" },
         { label: "Condicionantes pendentes", value: pendingConditions, tone: pendingConditions ? "warn" : "ok" },
         { label: "Monitoramentos a acompanhar", value: monitoringAttention, tone: monitoringAttention ? "warn" : "ok" },
         { label: "Documentos no acervo", value: documentsQuery.data?.length ?? 0, tone: "mute" },
@@ -113,7 +113,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
         <Panel title="Próximos vencimentos e pendências" action={<Link href="/controle/alertas" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#39845B] hover:text-[#194D36]">Ver alertas <ArrowRight className="h-3.5 w-3.5" /></Link>}>
-          <div className="p-2">{deadlines.length ? deadlines.map((record) => <DeadlineRow key={record.id} record={record} />) : <div className="px-4 py-10 text-center"><CheckCircle2 className="mx-auto h-8 w-8 text-[#39845B]" /><p className="mt-2 text-[14px] font-semibold text-[#194D36]">Nenhum vencimento nos próximos 90 dias</p><p className="mt-1 text-[12.5px] text-[#58645D]">Os registos com datas estão controlados neste momento.</p></div>}</div>
+          <div className="p-2">{deadlines.length ? deadlines.map((record) => <DeadlineRow key={record.id} record={record} />) : <div className="px-4 py-10 text-center"><CheckCircle2 className="mx-auto h-8 w-8 text-[#39845B]" /><p className="mt-2 text-[14px] font-semibold text-[#194D36]">Nenhum vencimento nos próximos 90 dias</p><p className="mt-1 text-[12.5px] text-[#58645D]">Os registros com datas estão controlados neste momento.</p></div>}</div>
         </Panel>
         <Panel title="Leitura rápida" action={<ShieldCheck className="h-4 w-4 text-[#39845B]" />}>
           <div className="space-y-3 p-5 text-[13px] text-[#58645D]">
@@ -126,8 +126,8 @@ export default function DashboardPage() {
 
       <div className="grid gap-5 lg:grid-cols-3"><StatusBars title="Estado das licenças" kind="license" records={licenses} /><StatusBars title="Estado das condicionantes" kind="condition" records={conditions} /><StatusBars title="Estado dos monitoramentos" kind="monitoring" records={monitorings} /></div>
 
-      <Panel title="Actividade recente" action={<FileText className="h-4 w-4 text-[#39845B]" />}>
-        <div className="divide-y divide-[#194D36]/6">{recent.length ? recent.map((record) => <Link key={record.id} href={kindPath[record.kind] ?? "/controle"} className="flex items-center gap-3 px-5 py-3 transition hover:bg-[#F5F9F6]"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#E6F2EA] text-[#39845B]"><FileText className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-[#194D36]">{record.title}</span><span className="text-[11.5px] text-[#58645D]">{kindNames[record.kind] ?? KINDS[record.kind].label} · actualizado {fmtDate(String(record.updatedAt ?? record.createdAt))}</span></span><Pill tone={toneFor(record.status)}>{statusLabel(record.kind, record.status)}</Pill></Link>) : <p className="p-8 text-center text-[13px] text-[#58645D]">Ainda não existem registos para apresentar.</p>}</div>
+      <Panel title="Atividade recente" action={<FileText className="h-4 w-4 text-[#39845B]" />}>
+        <div className="divide-y divide-[#194D36]/6">{recent.length ? recent.map((record) => <Link key={record.id} href={kindPath[record.kind] ?? "/controle"} className="flex items-center gap-3 px-5 py-3 transition hover:bg-[#F5F9F6]"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#E6F2EA] text-[#39845B]"><FileText className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-[#194D36]">{record.title}</span><span className="text-[11.5px] text-[#58645D]">{kindNames[record.kind] ?? KINDS[record.kind].label} · atualizado {fmtDate(String(record.updatedAt ?? record.createdAt))}</span></span><Pill tone={toneFor(record.status)}>{statusLabel(record.kind, record.status)}</Pill></Link>) : <p className="p-8 text-center text-[13px] text-[#58645D]">Ainda não existem registros para apresentar.</p>}</div>
       </Panel>
     </div>
   );

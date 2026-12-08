@@ -72,7 +72,7 @@ function UploadDialog({ open, onOpenChange, replaces }: { open: boolean; onOpenC
       const ticket = await reqUpload.mutateAsync({ companyId, data: { filename: file.name.slice(0, 200), size: file.size, contentType: file.type || "application/octet-stream", unitId: meta.unitId ?? null } });
       setStage("put");
       const put = await fetch(ticket.uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
-      if (!put.ok) throw new Error("Não foi possível enviar o ficheiro. Tente novamente.");
+      if (!put.ok) throw new Error("Não foi possível enviar o arquivo. Tente novamente.");
       setStage("complete");
       await complete.mutateAsync({ companyId, data: { ...meta, name: meta.name.trim(), uploadId: ticket.uploadId, replacesId: replaces?.id ?? null } });
       invalidateCompany(qc, companyId);
@@ -175,7 +175,7 @@ function DeleteDocumentButton({ doc, onDone }: { doc: ControlDocument; onDone: (
       toast({ title: "Erro ao apagar", description: "Não foi possível apagar o documento. Nenhum dado foi removido. Tente novamente.", variant: "destructive" });
     } finally { setBusy(false); }
   };
-  const confirmationText = pending ? [`Serão eliminados o documento, o seu histórico (${pending.documents.length} ${pending.documents.length === 1 ? "versão" : "versões"}) e o ficheiro anexo atual.`, pending.alerts.length ? `Também serão eliminados ${pending.alerts.length} alerta(s): ${pending.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.` : null, pending.records.length ? `Também serão eliminados ${pending.records.length} registo(s) relacionado(s).` : null, "Esta ação não pode ser desfeita."].filter(Boolean).join("\n\n") : "";
+  const confirmationText = pending ? [`Serão eliminados o documento, o seu histórico (${pending.documents.length} ${pending.documents.length === 1 ? "versão" : "versões"}) e o arquivo anexo atual.`, pending.alerts.length ? `Também serão eliminados ${pending.alerts.length} alerta(s): ${pending.alerts.map((alert: DocumentDependencies["alerts"][number]) => alert.subject).join(", ")}.` : null, pending.records.length ? `Também serão eliminados ${pending.records.length} registro(s) relacionado(s).` : null, "Esta ação não pode ser desfeita."].filter(Boolean).join("\n\n") : "";
   return <>
     <button type="button" disabled={busy} onClick={() => void remove()} className={btnClass("outline", "py-2 px-4 text-[13px] border-[#A2332A]/30 text-[#A2332A] hover:bg-[#FBE7E4] disabled:opacity-60")} data-testid="button-delete-document"><Trash2 className="h-4 w-4" />{busy ? "A excluir..." : "Excluir documento"}</button>
     <AlertDialog open={confirmOpen} onOpenChange={(open) => !busy && setConfirmOpen(open)}>

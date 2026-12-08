@@ -172,7 +172,7 @@ function downloadTemplate() {
 
 async function downloadWorkbook(rows: Row[], filename: string, units: { id: string; title: string }[], licenses: ControlRecord[], documents: { id: string; name: string; filename: string }[], monitorings: ControlRecord[]) {
   // Usar o modelo anexado como base preserva as três folhas, estilos, validações,
-  // listas suspensas, filtros e o cabeçalho congelado do ficheiro oficial.
+  // listas suspensas, filtros e o cabeçalho congelado do arquivo oficial.
   const response = await fetch("/modelo-condicionantes.xlsx");
   if (!response.ok) throw new Error("Não foi possível obter o modelo Excel.");
   const workbook = XLSX.read(await response.arrayBuffer(), { type: "array", cellDates: true });
@@ -266,7 +266,7 @@ export function ConditionBulkTools() {
         imported += 1;
       }
       invalidateCompany(qc, companyId);
-      toast({ title: "Importação concluída", description: `${imported} condicionante(s) criada(s) ou actualizada(s).` });
+      toast({ title: "Importação concluída", description: `${imported} condicionante(s) criada(s) ou atualizada(s).` });
       setPreview(null);
     } catch (cause) {
       toast({ title: "Importação interrompida", description: `${imported} linha(s) processada(s). ${errMsg(cause)}`, variant: "destructive" });
@@ -284,9 +284,9 @@ export function ConditionBulkTools() {
     </div>
     <Dialog open={!!preview} onOpenChange={(open) => !busy && !open && setPreview(null)}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl border-[#194D36]/10 bg-white sm:max-w-3xl">
-        <DialogHeader><DialogTitle className="text-[#194D36]">Pré-visualizar importação</DialogTitle><DialogDescription>Confira as linhas antes de criar ou actualizar condicionantes. Linhas com erro não podem ser importadas.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle className="text-[#194D36]">Pré-visualizar importação</DialogTitle><DialogDescription>Confira as linhas antes de criar ou atualizar condicionantes. Linhas com erro não podem ser importadas.</DialogDescription></DialogHeader>
         <div className="space-y-3"><div className="flex gap-2"><Pill tone="ok">{valid} válidas</Pill>{invalid > 0 && <Pill tone="bad">{invalid} com erro</Pill>}</div>
-          <div className="max-h-80 space-y-2 overflow-y-auto">{preview?.map((row) => <div key={row.line} className={`rounded-lg border p-3 text-[12.5px] ${row.error ? "border-[#B8463B]/30 bg-[#FBE7E4]" : "border-[#194D36]/10 bg-[#F5F9F6]"}`}><p className="font-semibold">Linha {row.line}: {row.summary || "sem resumo"}</p>{row.error && <p className="mt-1 text-[#A2332A]">{row.error}</p>}{!row.error && <p className="mt-1 text-[#58645D]">{row.existing ? "Actualizar condicionante existente" : "Criar nova condicionante"}</p>}</div>)}</div>
+          <div className="max-h-80 space-y-2 overflow-y-auto">{preview?.map((row) => <div key={row.line} className={`rounded-lg border p-3 text-[12.5px] ${row.error ? "border-[#B8463B]/30 bg-[#FBE7E4]" : "border-[#194D36]/10 bg-[#F5F9F6]"}`}><p className="font-semibold">Linha {row.line}: {row.summary || "sem resumo"}</p>{row.error && <p className="mt-1 text-[#A2332A]">{row.error}</p>}{!row.error && <p className="mt-1 text-[#58645D]">{row.existing ? "Atualizar condicionante existente" : "Criar nova condicionante"}</p>}</div>)}</div>
           <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={() => setPreview(null)} className={btnClass("outline", "py-2.5 px-5")}>Cancelar</button><button type="button" disabled={busy || invalid > 0 || valid === 0} onClick={() => void importRows()} className={btnClass("primary", "py-2.5 px-5 disabled:opacity-60")}>{busy ? "A importar..." : "Confirmar importação"}</button></div>
         </div>
       </DialogContent>

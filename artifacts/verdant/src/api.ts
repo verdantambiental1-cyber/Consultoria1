@@ -87,7 +87,7 @@ function db(env: Env): D1Database {
 async function clerkUser(userId: string, env: Env): Promise<{ email: string }> {
   if (!env.CLERK_SECRET_KEY) throw new Error("CLERK_SECRET_KEY não está configurada no Cloudflare.");
   const response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(userId)}`, { headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` } });
-  if (!response.ok) throw new Error("Não foi possível consultar o utilizador no Clerk.");
+  if (!response.ok) throw new Error("Não foi possível consultar o usuário no Clerk.");
   const data = await response.json() as { email_addresses?: { id: string; email_address: string; verification?: { status?: string } }[]; primary_email_address_id?: string };
   const primary = data.email_addresses?.find(item => item.id === data.primary_email_address_id && item.verification?.status === "verified") ?? data.email_addresses?.find(item => item.verification?.status === "verified");
   if (!primary?.email_address) throw new Error("Confirme o seu e-mail no Clerk antes de continuar.");
@@ -199,7 +199,7 @@ async function listStorageObjects(env: Env, prefix: string) {
   const output: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 1000) {
     const response = await fetch(storageUrl(env, "object/list/verdant-control-documents"), { method: "POST", headers: storageHeaders(env, { "Content-Type": "application/json" }), body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }), signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error("Não foi possível listar os objectos do armazenamento.");
+    if (!response.ok) throw new Error("Não foi possível listar os objetos do armazenamento.");
     const page = await response.json() as Record<string, unknown>[];
     output.push(...page);
     if (page.length < 1000) break;
@@ -308,8 +308,8 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     }
     const alertIds = dependencies.alerts.map((alert) => String(alert.id));
     const recordIds = dependencies.records.map((record) => String(record.id));
-    // As substituições mantêm o histórico na D1, mas removem o objecto físico anterior.
-    // Portanto, só a versão seleccionada representa o ficheiro actualmente existente no Storage.
+    // As substituições mantêm o histórico na D1, mas removem o objeto físico anterior.
+    // Portanto, só a versão selecionada representa o arquivo atualmente existente no Storage.
     try {
       if (selected.object_path) await deleteStorageObject(env, String(selected.object_path));
     } catch (cause) {
@@ -406,7 +406,7 @@ async function handleControl(request: Request, env: Env, path: string): Promise<
     const body = asObject(await request.json()); const decision = String(body.decision ?? "");
     if (!["accept", "reject"].includes(decision)) return error(400, "Decisão de validação inválida.");
     const metadata = asObject(body.metadata); const analysis = parseJson(existing.analysis, null);
-    await db(env).prepare("UPDATE vc_documents SET status=?3,error=?4,name=?5,category=?6,unit_id=?7,number=?8,responsible=?9,issued_at=?10,expires_at=?11,notes=?12,analysis=?13 WHERE id=?1 AND company_id=?2").bind(segments[2], companyId, decision === "accept" ? "Validado" : "Rejeitado", decision === "accept" ? null : "Validação rejeitada pelo utilizador.", String(metadata.name ?? existing.name), String(metadata.category ?? existing.category), metadata.unitId ?? existing.unit_id ?? null, String(metadata.number ?? existing.number ?? ""), String(metadata.responsible ?? existing.responsible ?? ""), metadata.issuedAt ?? existing.issued_at ?? null, metadata.expiresAt ?? existing.expires_at ?? null, String(metadata.notes ?? existing.notes ?? ""), JSON.stringify(analysis)).run();
+    await db(env).prepare("UPDATE vc_documents SET status=?3,error=?4,name=?5,category=?6,unit_id=?7,number=?8,responsible=?9,issued_at=?10,expires_at=?11,notes=?12,analysis=?13 WHERE id=?1 AND company_id=?2").bind(segments[2], companyId, decision === "accept" ? "Validado" : "Rejeitado", decision === "accept" ? null : "Validação rejeitada pelo usuário.", String(metadata.name ?? existing.name), String(metadata.category ?? existing.category), metadata.unitId ?? existing.unit_id ?? null, String(metadata.number ?? existing.number ?? ""), String(metadata.responsible ?? existing.responsible ?? ""), metadata.issuedAt ?? existing.issued_at ?? null, metadata.expiresAt ?? existing.expires_at ?? null, String(metadata.notes ?? existing.notes ?? ""), JSON.stringify(analysis)).run();
     const updated = await db(env).prepare("SELECT * FROM vc_documents WHERE id=?1").bind(segments[2]).first<Record<string, unknown>>(); return json(cleanDocument(updated ?? existing));
   }
   if (segments[1] === "uploads" && request.method === "POST") {
