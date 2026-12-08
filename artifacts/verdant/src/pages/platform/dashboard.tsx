@@ -25,11 +25,12 @@ const kindPath: Partial<Record<Kind, string>> = {
   condition: "/controle/condicionantes",
   monitoring: "/controle/monitoramentos",
   obligation: "/controle/obrigacoes",
+  dmr: "/controle/residuos",
   task: "/controle/planos",
   action: "/controle/planos",
   audit: "/controle/auditorias",
 };
-const kindNames: Partial<Record<Kind, string>> = { license: "Licença", condition: "Condicionante", monitoring: "Monitoramento", obligation: "Obrigação", task: "Tarefa", action: "Ação", audit: "Auditoria" };
+const kindNames: Partial<Record<Kind, string>> = { license: "Licença", condition: "Condicionante", monitoring: "Monitoramento", obligation: "Obrigação", dmr: "DMR", task: "Tarefa", action: "Ação", audit: "Auditoria" };
 type DeadlineItem = { id: string; title: string; label: string; status: string; dueDate?: string | null; href: string; bad: boolean };
 
 function DeadlineRow({ item }: { item: DeadlineItem }) {

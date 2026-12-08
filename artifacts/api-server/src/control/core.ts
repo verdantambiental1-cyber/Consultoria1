@@ -7,8 +7,8 @@ export { pool };
 export type Row = Record<string, any>;
 export type Access = { userId: string; email: string; companyId: string; role: string; unitIds: string[]; modules: string[]; platformAdmin: boolean };
 export const uuid = z.string().uuid();
-export const kinds = ["unit","license","condition","obligation","waste","mtr","cdf","supplier","ibama","tcfa","rapp","monitoring","audit","action","task","requirement"];
-export const moduleFor = (kind: string) => ({unit:"settings",license:"licenses",condition:"conditions",obligation:"obligations",requirement:"obligations",waste:"waste",mtr:"waste",cdf:"waste",supplier:"waste",ibama:"ibama",tcfa:"ibama",rapp:"ibama",monitoring:"monitoring",audit:"audits",action:"actions",task:"actions"}[kind] ?? kind);
+export const kinds = ["unit","license","condition","obligation","waste","mtr","cdf","dmr","supplier","ibama","tcfa","rapp","monitoring","audit","action","task","requirement"];
+export const moduleFor = (kind: string) => ({unit:"settings",license:"licenses",condition:"conditions",obligation:"obligations",requirement:"obligations",waste:"waste",mtr:"waste",cdf:"waste",dmr:"waste",supplier:"waste",ibama:"ibama",tcfa:"ibama",rapp:"ibama",monitoring:"monitoring",audit:"audits",action:"actions",task:"actions"}[kind] ?? kind);
 export function fail(status: number, message: string): never { throw Object.assign(new Error(message), { status }); }
 export function row(r: Row): Row {
   return Object.fromEntries(Object.entries(r).map(([k,v]) => [k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), v instanceof Date ? v.toISOString() : v]));

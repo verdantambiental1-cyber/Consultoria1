@@ -126,7 +126,7 @@ async function access(request: Request, env: Env, companyId: string): Promise<Ac
   return { ...user, companyId, role: String(member?.role ?? "platform_admin"), unitIds: asArray(parseJson(member?.unit_ids, [])), modules: asArray(parseJson(member?.modules, [])) };
 }
 
-const moduleFor = (kind: string) => ({ unit: "settings", license: "licenses", condition: "conditions", obligation: "obligations", requirement: "obligations", waste: "waste", mtr: "waste", cdf: "waste", supplier: "waste", ibama: "ibama", tcfa: "ibama", rapp: "ibama", monitoring: "monitoring", audit: "audits", action: "actions", task: "actions" } as Record<string, string>)[kind] ?? kind;
+const moduleFor = (kind: string) => ({ unit: "settings", license: "licenses", condition: "conditions", obligation: "obligations", requirement: "obligations", waste: "waste", mtr: "waste", cdf: "waste", dmr: "waste", supplier: "waste", ibama: "ibama", tcfa: "ibama", rapp: "ibama", monitoring: "monitoring", audit: "audits", action: "actions", task: "actions" } as Record<string, string>)[kind] ?? kind;
 function allowed(a: Access, module: string, write = false) { if (a.platformAdmin || a.role === "company_admin") return; if (a.modules.length && !a.modules.includes(module)) throw Object.assign(new Error("Você não possui permissão para este módulo."), { status: 403 }); if (write && a.role === "collaborator" && !["documents", "actions"].includes(module)) throw Object.assign(new Error("Seu perfil permite apenas consultar este módulo."), { status: 403 }); }
 function visible(a: Access, unitId: string | null) { return !a.unitIds.length || (!!unitId && a.unitIds.includes(unitId)); }
 function cleanRecord(r: Record<string, unknown>) { return row({ ...r, related_ids: parseJson(r.related_ids, []) }); }

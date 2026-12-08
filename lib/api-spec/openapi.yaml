@@ -426,7 +426,7 @@ components:
       type: object
       required: [kind, title]
       properties:
-        kind: { type: string, enum: [unit, license, condition, obligation, waste, mtr, cdf, supplier, ibama, tcfa, rapp, monitoring, audit, action, task, requirement] }
+        kind: { type: string, enum: [unit, license, condition, obligation, waste, mtr, cdf, dmr, supplier, ibama, tcfa, rapp, monitoring, audit, action, task, requirement] }
         title: { type: string, minLength: 2, maxLength: 300 }
         description: { type: string, maxLength: 30000 }
         status: { type: string, maxLength: 80 }

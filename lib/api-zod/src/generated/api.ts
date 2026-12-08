@@ -69,7 +69,7 @@ export const getControlOverviewResponseAttentionItemOneResponsibleMax = 200;
 export const GetControlOverviewResponse = zod.object({
   "counts": zod.record(zod.string(), zod.unknown()),
   "attention": zod.array(zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(getControlOverviewResponseAttentionItemOneTitleMin).max(getControlOverviewResponseAttentionItemOneTitleMax),
   "description": zod.string().max(getControlOverviewResponseAttentionItemOneDescriptionMax).optional(),
   "status": zod.string().max(getControlOverviewResponseAttentionItemOneStatusMax).optional(),
@@ -147,7 +147,7 @@ export const listControlRecordsResponseOneResponsibleMax = 200;
 
 
 export const ListControlRecordsResponseItem = zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(listControlRecordsResponseOneTitleMin).max(listControlRecordsResponseOneTitleMax),
   "description": zod.string().max(listControlRecordsResponseOneDescriptionMax).optional(),
   "status": zod.string().max(listControlRecordsResponseOneStatusMax).optional(),
@@ -183,7 +183,7 @@ export const createControlRecordBodyResponsibleMax = 200;
 
 
 export const CreateControlRecordBody = zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(createControlRecordBodyTitleMin).max(createControlRecordBodyTitleMax),
   "description": zod.string().max(createControlRecordBodyDescriptionMax).optional(),
   "status": zod.string().max(createControlRecordBodyStatusMax).optional(),
@@ -208,7 +208,7 @@ export const createControlRecordResponseOneResponsibleMax = 200;
 
 
 export const CreateControlRecordResponse = zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(createControlRecordResponseOneTitleMin).max(createControlRecordResponseOneTitleMax),
   "description": zod.string().max(createControlRecordResponseOneDescriptionMax).optional(),
   "status": zod.string().max(createControlRecordResponseOneStatusMax).optional(),
@@ -244,7 +244,7 @@ export const updateControlRecordBodyResponsibleMax = 200;
 
 
 export const UpdateControlRecordBody = zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(updateControlRecordBodyTitleMin).max(updateControlRecordBodyTitleMax),
   "description": zod.string().max(updateControlRecordBodyDescriptionMax).optional(),
   "status": zod.string().max(updateControlRecordBodyStatusMax).optional(),
@@ -269,7 +269,7 @@ export const updateControlRecordResponseOneResponsibleMax = 200;
 
 
 export const UpdateControlRecordResponse = zod.object({
-  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
+  "kind": zod.enum(['unit', 'license', 'condition', 'obligation', 'waste', 'mtr', 'cdf', 'dmr', 'supplier', 'ibama', 'tcfa', 'rapp', 'monitoring', 'audit', 'action', 'task', 'requirement']),
   "title": zod.string().min(updateControlRecordResponseOneTitleMin).max(updateControlRecordResponseOneTitleMax),
   "description": zod.string().max(updateControlRecordResponseOneDescriptionMax).optional(),
   "status": zod.string().max(updateControlRecordResponseOneStatusMax).optional(),

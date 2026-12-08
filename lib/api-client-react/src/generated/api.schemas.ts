@@ -39,6 +39,7 @@ export const RecordInputKind = {
   waste: 'waste',
   mtr: 'mtr',
   cdf: 'cdf',
+  dmr: 'dmr',
   supplier: 'supplier',
   ibama: 'ibama',
   tcfa: 'tcfa',

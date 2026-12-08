@@ -61,7 +61,22 @@ function Traceability() {
     </Panel>
   );
 }
-export const ResiduosPage = () => <ModulePage eyebrow="Rastreabilidade" title="Gestão de resíduos" intro="Inventário, manifestos e certificados com vínculos de um para vários e vários para um, conforme os registros reais." kinds={["waste", "mtr", "cdf", "supplier"]} extras={{ mtr: () => <Traceability />, cdf: () => <Traceability /> }} />;
+
+function DmrGuide(_rows: ControlRecord[], all: ControlRecord[]) {
+  const live = all.filter((record) => record.status !== "archived");
+  const pending = live.filter((record) => record.status === "pendente" || (record.dueDate && (daysUntil(record.dueDate) ?? 1) < 0 && record.status !== "enviada"));
+  const inProgress = live.filter((record) => ["em_preenchimento", "pronta_envio"].includes(String(record.status)));
+  const sent = live.filter((record) => record.status === "enviada");
+  return <Panel title="Guia da DMR" action={<span className="font-mono text-[11px] text-[#58645D]">controle trimestral</span>}>
+    <div className="space-y-3 p-4 text-[12.5px] text-[#58645D]">
+      <p>A DMR consolida, por trimestre, a movimentação de resíduos. Registre o perfil correto, confira os totais contra MTRs e CDFs, anexe a declaração enviada e marque a conferência antes do envio.</p>
+      <p className="rounded-lg bg-[#FBF1DD] px-3 py-2 text-[#6F4B0A]">No SINIR e no RS, o envio ocorre até ao último dia do mês seguinte ao trimestre de referência. A regra pode variar por órgão estadual; confirme antes de lançar.</p>
+      <StatStrip items={[{ label: "Pendentes ou vencidas", value: pending.length, tone: pending.length ? "bad" : "ok" }, { label: "Em preenchimento", value: inProgress.length, tone: inProgress.length ? "warn" : "ok" }, { label: "Enviadas", value: sent.length, tone: "ok" }]} />
+      {pending.length > 0 && <p className="text-[#A2332A]">Atenção: {pending.length} DMR(s) precisam de ação{pending[0].dueDate ? `; a mais próxima venceu em ${fmtDate(pending[0].dueDate)}` : ""}.</p>}
+    </div>
+  </Panel>;
+}
+export const ResiduosPage = () => <ModulePage eyebrow="Rastreabilidade" title="Gestão de resíduos" intro="Inventário, manifestos, certificados e declarações periódicas com vínculos de rastreabilidade." kinds={["waste", "mtr", "cdf", "dmr", "supplier"]} extras={{ mtr: () => <Traceability />, cdf: () => <Traceability />, dmr: DmrGuide }} />;
 
 function MonitoringChart(_r: ControlRecord[], all: ControlRecord[]) {
   return <MonitoringChartInner all={all} />;
