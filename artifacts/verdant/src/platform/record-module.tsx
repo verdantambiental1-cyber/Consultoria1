@@ -24,7 +24,7 @@ function summary(r: ControlRecord) {
   return bits.slice(0, 2).join(" · ");
 }
 
-export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: ControlRecord[], all: ControlRecord[]) => ReactNode }) {
+export function RecordTable({ kind, extra, tools }: { kind: Kind; extra?: (rows: ControlRecord[], all: ControlRecord[]) => ReactNode; tools?: ReactNode }) {
   const def = KINDS[kind];
   const { companyId, units } = usePlatform();
   const qc = useQueryClient();
@@ -64,7 +64,7 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
           <SearchInput value={search} onChange={setSearch} placeholder={`Buscar em ${def.plural.toLowerCase()}`} />
           <div className="w-48"><NativeSelect value={status} onChange={setStatus} options={def.statuses.filter((x) => x.value !== "archived")} placeholder="Todos os status" testId={`select-filter-${kind}`} /></div>
           <button onClick={() => setShowArchived((v) => !v)} className={cn("h-9 rounded-full px-3.5 text-[12.5px] font-semibold ring-1 transition", showArchived ? "bg-[#194D36] text-white ring-[#194D36]" : "text-[#58645D] ring-[#194D36]/12 hover:bg-[#F5F9F6]")} data-testid={`button-archived-${kind}`}>Arquivados</button>
-          <button onClick={() => { setEditing(null); setOpen(true); }} className={btnClass("primary", "ml-auto py-2 px-4 text-[13px]")} data-testid={`button-new-${kind}`}><Plus className="h-4 w-4" />Novo(a) {def.label.toLowerCase()}</button>
+          {tools}<button onClick={() => { setEditing(null); setOpen(true); }} className={btnClass("primary", "ml-auto py-2 px-4 text-[13px]")} data-testid={`button-new-${kind}`}><Plus className="h-4 w-4" />Novo(a) {def.label.toLowerCase()}</button>
         </div>
         {q.isLoading ? <SkeletonRows /> : q.isError ? <div className="p-6"><ErrorState error={q.error} onRetry={() => q.refetch()} /></div> : rows.length === 0 ? (
           <EmptyState icon={<FolderOpen className="h-5 w-5" />} title={q.data?.length ? "Nada corresponde aos filtros" : `Nenhum registro de ${def.plural.toLowerCase()}`} text={q.data?.length ? "Ajuste a busca ou o status para ver outros registros." : "Os cadastros feitos aqui alimentam o dashboard, o calendário e os alertas."} action={!q.data?.length ? <button onClick={() => { setEditing(null); setOpen(true); }} className={btnClass("primary", "py-2.5 px-5")}><Plus className="h-4 w-4" />Cadastrar primeiro registro</button> : undefined} />
@@ -111,7 +111,7 @@ export function RecordTable({ kind, extra }: { kind: Kind; extra?: (rows: Contro
   );
 }
 
-export function ModulePage({ eyebrow, title, intro, kinds, extras }: { eyebrow: string; title: string; intro: string; kinds: Kind[]; extras?: Partial<Record<Kind, (rows: ControlRecord[], all: ControlRecord[]) => ReactNode>> }) {
+export function ModulePage({ eyebrow, title, intro, kinds, extras, tools }: { eyebrow: string; title: string; intro: string; kinds: Kind[]; extras?: Partial<Record<Kind, (rows: ControlRecord[], all: ControlRecord[]) => ReactNode>>; tools?: ReactNode }) {
   const [tab, setTab] = useState<Kind>(kinds[0]);
   return (
     <div>
@@ -121,7 +121,7 @@ export function ModulePage({ eyebrow, title, intro, kinds, extras }: { eyebrow: 
           {kinds.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-full px-4 py-1.5 text-[13px] font-semibold transition", tab === k ? "bg-[#194D36] text-white" : "text-[#58645D] hover:text-[#194D36]")} data-testid={`tab-${k}`}>{KINDS[k].plural}</button>)}
         </div>
       )}
-      <RecordTable key={tab} kind={tab} extra={extras?.[tab]} />
+      <RecordTable key={tab} kind={tab} extra={extras?.[tab]} tools={tools} />
     </div>
   );
 }

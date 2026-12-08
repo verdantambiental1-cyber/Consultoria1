@@ -53,7 +53,7 @@ export const KINDS: Record<Kind, KindDef> = {
   condition: {
     kind: "condition", label: "Condicionante", plural: "Condicionantes", titleLabel: "Resumo da exigência", descriptionLabel: "Texto integral da condicionante",
     statuses: o(["pendente", "Pendente"], ["em_andamento", "Em andamento"], ["atendida", "Atendida"], ["atrasada", "Atrasada"], ["nao_aplicavel", "Não aplicável"], ["archived", "Arquivada"]),
-    dueLabel: "Prazo", parent: { kinds: ["license"], label: "Licença vinculada" }, documentLabel: "Documento de origem",
+    dueLabel: "Prazo", parent: { kinds: ["license"], label: "Licença vinculada" }, related: { kinds: ["monitoring"], label: "Monitoramentos vinculados", hint: "Opcional. Pode associar um ou vários monitoramentos a esta condicionante." }, documentLabel: "Documento de origem",
     fields: [
       { key: "reference", label: "Número / identificação", type: "text", hint: "Ex.: Item 4.2" },
       { key: "referenceDate", label: "Data de referência", type: "date" }, { key: "sourcePage", label: "Página no documento", type: "number" },

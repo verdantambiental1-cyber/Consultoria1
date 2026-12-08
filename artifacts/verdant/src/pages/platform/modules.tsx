@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ControlRecord } from "@workspace/api-client-react";
 import { ModulePage, StatStrip, useRecords } from "@/platform/record-module";
+import { ConditionBulkTools } from "@/platform/condition-bulk";
 import { NativeSelect, Panel, daysUntil, fmtDate } from "@/platform/ui";
 
 const num = (v: unknown) => (typeof v === "number" ? v : v === "" || v == null ? NaN : Number(v));
@@ -19,7 +20,7 @@ function LicenseStats(_: ControlRecord[], all: ControlRecord[]) {
 }
 
 export const LicencasPage = () => <ModulePage eyebrow="Licenciamento" title="Licenças e autorizações" intro="LP, LI, LO, outorgas e alvarás com vencimento, parâmetros e o acompanhamento de cada renovação." kinds={["license"]} extras={{ license: LicenseStats }} />;
-export const CondicionantesPage = () => <ModulePage eyebrow="Licenciamento" title="Condicionantes ambientais" intro="Cada exigência como registro individual, com texto integral, licença de origem, periodicidade confirmada e evidências." kinds={["condition"]} />;
+export const CondicionantesPage = () => <ModulePage eyebrow="Licenciamento" title="Condicionantes ambientais" intro="Cada exigência como registro individual, com texto integral, licença de origem, periodicidade confirmada e evidências." kinds={["condition"]} tools={<ConditionBulkTools />} />;
 export const ObrigacoesPage = () => <ModulePage eyebrow="Requisitos legais" title="Obrigações legais" intro="Nenhuma obrigação é declarada aplicável sem fundamentação e validação técnica registradas." kinds={["obligation", "task"]} />;
 export const IbamaPage = () => <ModulePage eyebrow="Obrigações federais" title="IBAMA, CTF/APP, RAPP e TCFA" intro="Valores e declarações são conferidos por uma pessoa antes de qualquer transmissão ou pagamento." kinds={["ibama", "rapp", "tcfa"]} />;
 export const AuditoriasPage = () => <ModulePage eyebrow="Verificação" title="Auditorias e inspeções" intro="Programe auditorias, monte o checklist como itens vinculados e transforme não conformidades em planos de ação." kinds={["audit", "requirement"]} />;
