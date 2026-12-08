@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useCreateControlRecord, useUpdateControlRecord, type ControlRecord, type RecordInput } from "@workspace/api-client-react";
+import { useCreateControlRecord, useListControlDocuments, useUpdateControlRecord, type ControlRecord, type RecordInput } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { btnClass } from "@/components/site/primitives";
@@ -42,6 +42,7 @@ function DataField({ f, data, set }: { f: FieldDef; data: Data; set: (k: string,
 export function RecordDialog({ kind, record, open, onOpenChange, defaults }: { kind: Kind; record?: ControlRecord | null; open: boolean; onOpenChange: (o: boolean) => void; defaults?: Partial<State> }) {
   const def = KINDS[kind];
   const { companyId, unitId, units } = usePlatform();
+  const documents = useListControlDocuments(companyId).data ?? [];
   const qc = useQueryClient();
   const { toast } = useToast();
   const [s, setS] = useState<State>(() => fromRecord(record, kind, unitId));
@@ -54,6 +55,28 @@ export function RecordDialog({ kind, record, open, onOpenChange, defaults }: { k
 
   const set = <K extends keyof State>(k: K, v: State[K]) => setS((p) => ({ ...p, [k]: v }));
   const setData = (k: string, v: unknown) => setS((p) => ({ ...p, data: { ...p.data, [k]: v } }));
+  const applyDocument = (documentId: string) => {
+    const selected = documents.find((document) => document.id === documentId);
+    setS((previous) => {
+      if (!selected) return { ...previous, documentId };
+      const data = { ...previous.data };
+      const hasField = (key: string) => def.fields.some((field) => field.key === key);
+      const documentNumber = selected.number || "";
+      if (documentNumber && hasField("number")) data.number = documentNumber;
+      else if (documentNumber && hasField("reference")) data.reference = documentNumber;
+      else if (documentNumber && hasField("registration")) data.registration = documentNumber;
+      if (selected.issuedAt && hasField("issuedAt")) data.issuedAt = selected.issuedAt;
+      return {
+        ...previous,
+        documentId,
+        title: selected.name || previous.title,
+        responsible: selected.responsible || previous.responsible,
+        unitId: selected.unitId || previous.unitId,
+        dueDate: selected.expiresAt || previous.dueDate,
+        data,
+      };
+    });
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -78,7 +101,7 @@ export function RecordDialog({ kind, record, open, onOpenChange, defaults }: { k
           <Field label="Responsável" htmlFor="f-resp"><input id="f-resp" value={s.responsible} onChange={(e) => set("responsible", e.target.value)} className={inputCls} placeholder="Nome ou e-mail" maxLength={200} /></Field>
           {def.dueLabel && <Field label={def.dueLabel} htmlFor="f-due"><input id="f-due" type="date" value={s.dueDate} onChange={(e) => set("dueDate", e.target.value)} className={inputCls} data-testid="input-due" /></Field>}
           {def.parent && <Field label={def.parent.label} htmlFor="f-parent"><RecordSelect id="f-parent" kinds={def.parent.kinds} value={s.parentId} onChange={(v) => set("parentId", v)} exclude={record?.id} /></Field>}
-          {def.documentLabel && <Field label={def.documentLabel} htmlFor="f-doc" hint="Envie o arquivo em Documentos para vinculá-lo aqui"><DocSelect id="f-doc" value={s.documentId} onChange={(v) => set("documentId", v)} /></Field>}
+          {def.documentLabel && <Field label={def.documentLabel} htmlFor="f-doc" hint="Ao selecionar, nome, unidade, responsável, validade e dados compatíveis serão preenchidos automaticamente. Pode ajustá-los depois."><DocSelect id="f-doc" value={s.documentId} onChange={applyDocument} /></Field>}
           {def.related && <Field label={def.related.label} hint={def.related.hint} full><RecordMulti label={def.related.label} kinds={def.related.kinds} value={s.relatedIds} onChange={(v) => set("relatedIds", v)} /></Field>}
           {def.fields.map((f) => <DataField key={f.key} f={f} data={s.data} set={setData} />)}
           <Field label={def.descriptionLabel ?? "Descrição / observações"} full htmlFor="f-desc"><textarea id="f-desc" value={s.description} onChange={(e) => set("description", e.target.value)} rows={def.descriptionLabel ? 5 : 3} className={`${inputCls} h-auto py-2`} /></Field>
