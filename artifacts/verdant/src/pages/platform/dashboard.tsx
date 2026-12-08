@@ -16,6 +16,10 @@ const isDueSoon = (record: ControlRecord, limit = 30) => {
   const days = daysUntil(record.dueDate);
   return days !== null && days >= 0 && days <= limit;
 };
+const dateIsDueSoon = (date?: string | null, limit = 30) => {
+  const days = daysUntil(date);
+  return days !== null && days >= 0 && days <= limit;
+};
 const kindPath: Partial<Record<Kind, string>> = {
   license: "/controle/licencas",
   condition: "/controle/condicionantes",
@@ -26,20 +30,19 @@ const kindPath: Partial<Record<Kind, string>> = {
   audit: "/controle/auditorias",
 };
 const kindNames: Partial<Record<Kind, string>> = { license: "Licença", condition: "Condicionante", monitoring: "Monitoramento", obligation: "Obrigação", task: "Tarefa", action: "Ação", audit: "Auditoria" };
+type DeadlineItem = { id: string; title: string; label: string; status: string; dueDate?: string | null; href: string; bad: boolean };
 
-function DeadlineRow({ record }: { record: ControlRecord }) {
-  const path = kindPath[record.kind] ?? "/controle";
-  const bad = isOverdue(record);
+function DeadlineRow({ item }: { item: DeadlineItem }) {
   return (
-    <Link href={path} className="flex items-center gap-3 rounded-xl px-3 py-3 transition hover:bg-[#F5F9F6]">
-      <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", bad ? "bg-[#FBE7E4] text-[#A2332A]" : "bg-[#FBF1DD] text-[#8A5A0B]")}>
-        {bad ? <AlertTriangle className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
+    <Link href={item.href} className="flex items-center gap-3 rounded-xl px-3 py-3 transition hover:bg-[#F5F9F6]">
+      <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", item.bad ? "bg-[#FBE7E4] text-[#A2332A]" : "bg-[#FBF1DD] text-[#8A5A0B]")}>
+        {item.bad ? <AlertTriangle className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-semibold text-[#194D36]">{record.title}</span>
-        <span className="text-[11.5px] text-[#58645D]">{kindNames[record.kind] ?? KINDS[record.kind].label} · {statusLabel(record.kind, record.status)}</span>
+        <span className="block truncate text-[13px] font-semibold text-[#194D36]">{item.title}</span>
+        <span className="text-[11.5px] text-[#58645D]">{item.label} · {item.status}</span>
       </span>
-      <DueChip date={record.dueDate} />
+      <DueChip date={item.dueDate} />
     </Link>
   );
 }
@@ -66,7 +69,7 @@ function StatusBars({ title, kind, records }: { title: string; kind: Kind; recor
 }
 
 export default function DashboardPage() {
-  const { company } = usePlatform();
+  const { company, unitId } = usePlatform();
   const recordsQuery = useRecords(undefined, true);
   const documentsQuery = useListControlDocuments(company.id);
   const records = recordsQuery.data ?? [];
@@ -74,20 +77,36 @@ export default function DashboardPage() {
   const licenses = useMemo(() => active.filter((record) => record.kind === "license"), [active]);
   const conditions = useMemo(() => active.filter((record) => record.kind === "condition"), [active]);
   const monitorings = useMemo(() => active.filter((record) => record.kind === "monitoring"), [active]);
-  const deadlines = useMemo(() => active.filter((record) => {
+  const documents = useMemo(() => {
+    const all = (documentsQuery.data ?? []).filter((document) => !unitId || document.unitId === unitId);
+    const superseded = new Set(all.map((document) => document.previousId).filter(Boolean));
+    return all.filter((document) => !superseded.has(document.id));
+  }, [documentsQuery.data, unitId]);
+  const documentDeadlines = useMemo(() => documents.filter((document) => document.expiresAt && (daysUntil(document.expiresAt) ?? 99999) <= 90).map((document) => ({
+    id: `document-${document.id}`,
+    title: document.name,
+    label: "Documento",
+    status: daysUntil(document.expiresAt) !== null && daysUntil(document.expiresAt)! < 0 ? "Vencido" : "Próximo do vencimento",
+    dueDate: document.expiresAt,
+    href: "/controle/documentos",
+    bad: (daysUntil(document.expiresAt) ?? 0) < 0,
+  })), [documents]);
+  const recordDeadlines = useMemo(() => active.filter((record) => {
     const days = daysUntil(record.dueDate);
     return days !== null && days <= 90;
-  }).sort((a, b) => (daysUntil(a.dueDate) ?? 99999) - (daysUntil(b.dueDate) ?? 99999)).slice(0, 8), [active]);
+  }).map((record) => ({ id: record.id, title: record.title, label: kindNames[record.kind] ?? KINDS[record.kind].label, status: statusLabel(record.kind, record.status), dueDate: record.dueDate, href: kindPath[record.kind] ?? "/controle", bad: isOverdue(record) })), [active]);
+  const deadlines = useMemo(() => [...recordDeadlines, ...documentDeadlines].sort((a, b) => (daysUntil(a.dueDate) ?? 99999) - (daysUntil(b.dueDate) ?? 99999)).slice(0, 8), [recordDeadlines, documentDeadlines]);
   const recent = useMemo(() => [...active].sort((a, b) => String(b.updatedAt ?? b.createdAt).localeCompare(String(a.updatedAt ?? a.createdAt))).slice(0, 6), [active]);
 
-  const overdue = active.filter(isOverdue).length;
-  const dueSoon = active.filter((record) => isDueSoon(record)).length;
+  const overdue = active.filter(isOverdue).length + documentDeadlines.filter((item) => item.bad).length;
+  const dueSoon = active.filter((record) => isDueSoon(record)).length + documentDeadlines.filter((item) => dateIsDueSoon(item.dueDate)).length;
   const pendingConditions = conditions.filter((record) => ["pendente", "em_andamento", "atrasada"].includes(recordStatus(record))).length;
   const monitoringAttention = monitorings.filter((record) => isDueSoon(record) || isOverdue(record) || ["pendente", "programado", "nao_conforme"].includes(recordStatus(record))).length;
   const complianceItems = [
     ...licenses.map((record) => !isOverdue(record) && recordStatus(record) !== "vencida"),
     ...conditions.map((record) => recordStatus(record) === "atendida"),
     ...monitorings.map((record) => recordStatus(record) === "conforme"),
+    ...documents.filter((document) => document.expiresAt).map((document) => (daysUntil(document.expiresAt) ?? 0) >= 0),
   ];
   const compliance = complianceItems.length ? Math.round((complianceItems.filter(Boolean).length / complianceItems.length) * 100) : null;
 
@@ -96,7 +115,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro={`Visão geral de ${company.name}. Acompanhe o que está regular, o que se aproxima e onde é necessária atenção.`} actions={<button type="button" onClick={() => { void recordsQuery.refetch(); void documentsQuery.refetch(); }} className="inline-flex items-center gap-2 rounded-full border border-[#194D36]/15 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#194D36] hover:bg-[#F5F9F6]"><RefreshCw className="h-3.5 w-3.5" />Atualizar dados</button>} />
+      <PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro={`Visão geral de ${company.name}. Acompanhe o que está regular, o que se aproxima e onde é necessária atenção.`} actions={<button type="button" disabled={recordsQuery.isFetching || documentsQuery.isFetching} onClick={() => { void recordsQuery.refetch(); void documentsQuery.refetch(); }} className="inline-flex items-center gap-2 rounded-full border border-[#194D36]/15 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#194D36] hover:bg-[#F5F9F6] disabled:cursor-wait disabled:opacity-70" aria-live="polite"><RefreshCw className={cn("h-3.5 w-3.5", (recordsQuery.isFetching || documentsQuery.isFetching) && "animate-spin")} />{recordsQuery.isFetching || documentsQuery.isFetching ? "Atualizando..." : "Atualizar dados"}</button>} />
 
       <section className="grid gap-4 rounded-2xl bg-[#194D36] p-5 text-white shadow-[0_16px_40px_-26px_rgba(25,77,54,.8)] md:grid-cols-[1fr_auto] md:items-center md:p-6">
         <div><div className="mb-2 flex items-center gap-2 text-[#B7DCC3]"><Gauge className="h-4 w-4" /><span className="font-mono text-[11px] uppercase tracking-[0.14em]">Índice de conformidade registrado</span></div><p className="text-[30px] font-bold tracking-tight">{compliance === null ? "—" : `${compliance}%`}</p><p className="mt-1 max-w-xl text-[13px] leading-relaxed text-white/70">Indicador calculado a partir dos estados registrados em licenças, condicionantes e monitoramentos. Não substitui a análise técnica.</p></div>
@@ -108,12 +127,12 @@ export default function DashboardPage() {
         { label: "Registros em atraso ou não conformes", value: overdue, tone: overdue ? "bad" : "ok" },
         { label: "Condicionantes pendentes", value: pendingConditions, tone: pendingConditions ? "warn" : "ok" },
         { label: "Monitoramentos a acompanhar", value: monitoringAttention, tone: monitoringAttention ? "warn" : "ok" },
-        { label: "Documentos no acervo", value: documentsQuery.data?.length ?? 0, tone: "mute" },
+        { label: "Documentos no acervo", value: documents.length, tone: "mute" },
       ]} />
 
       <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
-        <Panel title="Próximos vencimentos e pendências" action={<Link href="/controle/alertas" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#39845B] hover:text-[#194D36]">Ver alertas <ArrowRight className="h-3.5 w-3.5" /></Link>}>
-          <div className="p-2">{deadlines.length ? deadlines.map((record) => <DeadlineRow key={record.id} record={record} />) : <div className="px-4 py-10 text-center"><CheckCircle2 className="mx-auto h-8 w-8 text-[#39845B]" /><p className="mt-2 text-[14px] font-semibold text-[#194D36]">Nenhum vencimento nos próximos 90 dias</p><p className="mt-1 text-[12.5px] text-[#58645D]">Os registros com datas estão controlados neste momento.</p></div>}</div>
+        <Panel title="Próximos vencimentos e pendências" action={<span className="text-[11.5px] text-[#58645D]">Clique em um item para abrir</span>}>
+          <div className="p-2">{deadlines.length ? deadlines.map((item) => <DeadlineRow key={item.id} item={item} />) : <div className="px-4 py-10 text-center"><CheckCircle2 className="mx-auto h-8 w-8 text-[#39845B]" /><p className="mt-2 text-[14px] font-semibold text-[#194D36]">Nenhum vencimento nos próximos 90 dias</p><p className="mt-1 text-[12.5px] text-[#58645D]">Os registros com datas estão controlados neste momento.</p></div>}</div>
         </Panel>
         <Panel title="Leitura rápida" action={<ShieldCheck className="h-4 w-4 text-[#39845B]" />}>
           <div className="space-y-3 p-5 text-[13px] text-[#58645D]">
