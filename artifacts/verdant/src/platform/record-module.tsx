@@ -1,9 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Archive, ArchiveRestore, Eye, FolderOpen, GitBranch, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCreateControlRecord, useDeleteControlRecord, useListControlRecords, useUpdateControlRecord, type ControlRecord } from "@workspace/api-client-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { btnClass } from "@/components/site/primitives";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -126,7 +128,12 @@ export function ModulePage({ eyebrow, title, intro, kinds, extras, tools }: { ey
   );
 }
 
-export function StatStrip({ items }: { items: { label: string; value: number | string; tone?: "ok" | "warn" | "bad" | "mute" }[] }) {
+export type StatDetail = { label: string; status?: string; href?: string };
+export function StatStrip({ items }: { items: { label: string; value: number | string; tone?: "ok" | "warn" | "bad" | "mute"; details?: StatDetail[] }[] }) {
   const c = { ok: "text-[#1F6A43]", warn: "text-[#8A5A0B]", bad: "text-[#A2332A]", mute: "text-[#194D36]" };
-  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">{items.map((i) => <div key={i.label} className="rounded-xl border border-[#194D36]/10 bg-white px-4 py-3"><p className={cn("font-mono text-[24px] font-medium", c[i.tone ?? "mute"])}>{i.value}</p><p className="text-[12px] text-[#58645D]">{i.label}</p></div>)}</div>;
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">{items.map((i) => {
+    const content = <><p className={cn("font-mono text-[24px] font-medium", c[i.tone ?? "mute"])}>{i.value}</p><p className="text-[12px] text-[#58645D]">{i.label}</p>{i.details?.length ? <p className="mt-1 text-[10.5px] font-semibold text-[#39845B]">Clique para ver detalhes</p> : null}</>;
+    if (!i.details?.length) return <div key={i.label} className="rounded-xl border border-[#194D36]/10 bg-white px-4 py-3">{content}</div>;
+    return <Popover key={i.label}><PopoverTrigger asChild><button type="button" title={`${i.label}: clique para ver os itens`} className="rounded-xl border border-[#194D36]/10 bg-white px-4 py-3 text-left transition hover:border-[#39845B]/40 hover:bg-[#F5F9F6] focus:outline-none focus:ring-2 focus:ring-[#39845B]/20">{content}</button></PopoverTrigger><PopoverContent align="start" className="w-[min(360px,calc(100vw-2rem))] p-0"><div className="border-b border-[#194D36]/10 px-4 py-3"><p className="text-[13px] font-bold text-[#194D36]">{i.label}</p><p className="mt-0.5 text-[11.5px] text-[#58645D]">{i.details.length} item(ns) neste indicador</p></div><div className="max-h-72 overflow-y-auto p-2">{i.details.map((detail) => detail.href ? <Link key={`${detail.href}-${detail.label}`} href={detail.href} className="block rounded-lg px-3 py-2 transition hover:bg-[#F5F9F6]"><p className="truncate text-[12.5px] font-semibold text-[#194D36]">{detail.label}</p>{detail.status && <p className="mt-0.5 text-[11px] text-[#58645D]">{detail.status}</p>}</Link> : <div key={detail.label} className="rounded-lg px-3 py-2"><p className="truncate text-[12.5px] font-semibold text-[#194D36]">{detail.label}</p>{detail.status && <p className="mt-0.5 text-[11px] text-[#58645D]">{detail.status}</p>}</div>)}</div></PopoverContent></Popover>;
+  })}</div>;
 }

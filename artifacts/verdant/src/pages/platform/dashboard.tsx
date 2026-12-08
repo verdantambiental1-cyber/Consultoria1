@@ -109,6 +109,13 @@ export default function DashboardPage() {
     ...documents.filter((document) => document.expiresAt).map((document) => (daysUntil(document.expiresAt) ?? 0) >= 0),
   ];
   const compliance = complianceItems.length ? Math.round((complianceItems.filter(Boolean).length / complianceItems.length) * 100) : null;
+  const recordDetail = (record: ControlRecord) => ({ label: record.title, status: `${kindNames[record.kind] ?? KINDS[record.kind].label} · ${statusLabel(record.kind, record.status)}`, href: kindPath[record.kind] ?? "/controle" });
+  const documentDetail = (document: { name: string; expiresAt?: string | null }) => { const days = daysUntil(document.expiresAt); return { label: document.name, status: `Documento · ${days === null ? "Sem validade" : days < 0 ? "Vencido" : days <= 30 ? "Próximo do vencimento" : "Dentro do prazo"}`, href: "/controle/documentos" }; };
+  const overdueDetails = [...active.filter(isOverdue).map(recordDetail), ...documents.filter((document) => (daysUntil(document.expiresAt) ?? 0) < 0).map(documentDetail)];
+  const dueSoonDetails = [...active.filter((record) => isDueSoon(record)).map(recordDetail), ...documents.filter((document) => dateIsDueSoon(document.expiresAt)).map(documentDetail)];
+  const pendingConditionDetails = conditions.filter((record) => ["pendente", "em_andamento", "atrasada"].includes(recordStatus(record))).map(recordDetail);
+  const monitoringDetails = monitorings.filter((record) => isDueSoon(record) || isOverdue(record) || ["pendente", "programado", "nao_conforme"].includes(recordStatus(record))).map(recordDetail);
+  const documentDetails = documents.map(documentDetail);
 
   if (recordsQuery.isLoading) return <><PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><SkeletonRows rows={7} /></>;
   if (recordsQuery.isError) return <><PageHeader eyebrow="Controle ambiental" title="Dashboard ambiental" intro="A situação geral da sua empresa, num só lugar." /><ErrorState error={recordsQuery.error} onRetry={() => recordsQuery.refetch()} /></>;
@@ -123,11 +130,11 @@ export default function DashboardPage() {
       </section>
 
       <StatStrip items={[
-        { label: "Vencimentos nos próximos 30 dias", value: dueSoon, tone: dueSoon ? "warn" : "ok" },
-        { label: "Registros em atraso ou não conformes", value: overdue, tone: overdue ? "bad" : "ok" },
-        { label: "Condicionantes pendentes", value: pendingConditions, tone: pendingConditions ? "warn" : "ok" },
-        { label: "Monitoramentos a acompanhar", value: monitoringAttention, tone: monitoringAttention ? "warn" : "ok" },
-        { label: "Documentos no acervo", value: documents.length, tone: "mute" },
+        { label: "Vencimentos nos próximos 30 dias", value: dueSoon, tone: dueSoon ? "warn" : "ok", details: dueSoonDetails },
+        { label: "Registros em atraso ou não conformes", value: overdue, tone: overdue ? "bad" : "ok", details: overdueDetails },
+        { label: "Condicionantes pendentes", value: pendingConditions, tone: pendingConditions ? "warn" : "ok", details: pendingConditionDetails },
+        { label: "Monitoramentos a acompanhar", value: monitoringAttention, tone: monitoringAttention ? "warn" : "ok", details: monitoringDetails },
+        { label: "Documentos no acervo", value: documents.length, tone: "mute", details: documentDetails },
       ]} />
 
       <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
