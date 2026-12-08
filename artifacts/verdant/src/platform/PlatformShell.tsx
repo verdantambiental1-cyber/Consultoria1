@@ -13,12 +13,14 @@ import {
   ShieldCheck,
   ClipboardList,
   BellRing,
+  LayoutDashboard,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { Logo } from "@/components/site/primitives";
 import { usePlatform } from "@/platform/context";
 
 const navigation = [
+  { href: "/controle/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/controle/documentos", label: "Documentos", icon: FileText },
   { href: "/controle/alertas", label: "Alertas", icon: BellRing },
   { href: "/controle/licencas", label: "Licenças", icon: FileCheck2 },

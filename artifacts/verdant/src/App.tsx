@@ -23,6 +23,7 @@ import AdminDiagnosticPage from "@/pages/admin-diagnostic";
 import DocumentsPage from "@/pages/platform/documents";
 import AlertsPage from "@/pages/platform/alerts";
 import SettingsPage from "@/pages/platform/settings";
+import DashboardPage from "@/pages/platform/dashboard";
 import {
   AuditoriasPage,
   CondicionantesPage,
@@ -205,8 +206,9 @@ function ControlRoutes() {
             <RoutedErrorBoundary>
               <Switch>
                 <Route path="/controle">
-                  <Redirect to="/controle/documentos" />
+                  <Redirect to="/controle/dashboard" />
                 </Route>
+                <Route path="/controle/dashboard" component={DashboardPage} />
                 <Route path="/controle/documentos" component={DocumentsPage} />
                 <Route path="/controle/alertas" component={AlertsPage} />
                 <Route path="/controle/licencas" component={LicencasPage} />
