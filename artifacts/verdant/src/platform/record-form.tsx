@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { useCreateControlRecord, useListControlDocuments, useUpdateControlRecord, type ControlRecord, type RecordInput } from "@workspace/api-client-react";
+import { Download, Loader2 } from "lucide-react";
+import { customFetch, useCreateControlRecord, useListControlDocuments, useUpdateControlRecord, type ControlDocument, type ControlRecord, type RecordInput } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { btnClass } from "@/components/site/primitives";
 import { useToast } from "@/hooks/use-toast";
 import { KINDS, statusLabel, toneFor, type FieldDef, type Kind } from "@/platform/modules";
 import { errMsg, invalidateCompany, usePlatform } from "@/platform/context";
-import { DocMulti, DocSelect, Field, NativeSelect, Pill, RecordMulti, RecordSelect, fmtDate, inputCls } from "@/platform/ui";
+import { DocMulti, DocSelect, Field, FileName, NativeSelect, Pill, RecordMulti, RecordSelect, downloadBlob, fmtDate, fmtSize, inputCls } from "@/platform/ui";
 
 type Data = Record<string, unknown>;
 interface State { title: string; description: string; status: string; unitId: string; responsible: string; dueDate: string; parentId: string; documentId: string; relatedIds: string[]; data: Data }
@@ -125,11 +125,37 @@ function reportValue(f: FieldDef, value: unknown) {
   return String(value);
 }
 
+function LinkedDocumentDownload({ companyId, document }: { companyId: string; document: ControlDocument }) {
+  const [busy, setBusy] = useState(false);
+  const { toast } = useToast();
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const blob = await customFetch<Blob>(`/api/control/${encodeURIComponent(companyId)}/documents/${encodeURIComponent(document.id)}/view`, { method: "GET", responseType: "blob" });
+      if (!(blob instanceof Blob) || !blob.size) throw new Error("O documento está vazio ou indisponível.");
+      downloadBlob(blob, document.filename || document.name || "documento");
+    } catch (cause) {
+      toast({ title: "Falha ao baixar documento", description: errMsg(cause), variant: "destructive" });
+    } finally { setBusy(false); }
+  };
+  return <button type="button" onClick={() => void download()} disabled={busy} className={btnClass("outline", "shrink-0 py-1.5 px-3 text-[12px] disabled:opacity-60")} data-testid={`button-download-linked-${document.id}`}><Download className="h-3.5 w-3.5" />{busy ? "Baixando..." : "Baixar"}</button>;
+}
+
 export function RecordReportDialog({ kind, record, open, onOpenChange, unitName, parentTitle }: { kind: Kind; record?: ControlRecord | null; open: boolean; onOpenChange: (o: boolean) => void; unitName?: string; parentTitle?: string }) {
   const def = KINDS[kind];
+  const { companyId } = usePlatform();
+  const documents = useListControlDocuments(companyId).data ?? [];
   if (!record) return null;
   const data = record.data ?? {};
   const fields = def.fields.filter((field) => !field.showIf || field.showIf(data));
+  const linkedIds = new Set<string>();
+  if (record.documentId) linkedIds.add(record.documentId);
+  def.fields.filter((field) => field.type === "documents").forEach((field) => {
+    const values = data[field.key];
+    if (Array.isArray(values)) values.forEach((value) => typeof value === "string" && linkedIds.add(value));
+  });
+  const linkedDocuments = documents.filter((document) => linkedIds.has(document.id));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-2xl border-[#194D36]/10 bg-white sm:max-w-3xl">
@@ -151,6 +177,10 @@ export function RecordReportDialog({ kind, record, open, onOpenChange, unitName,
             {parentTitle && <div><p className="eyebrow">{def.parent?.label || "Origem vinculada"}</p><p className="mt-1 text-[13.5px] font-semibold text-[#194D36]">{parentTitle}</p></div>}
             {record.description && <div><p className="eyebrow">{def.descriptionLabel ?? "Descrição / observações"}</p><p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[#58645D]">{record.description}</p></div>}
           </section>}
+
+          {linkedDocuments.length > 0 && <section className="space-y-3"><h3 className="text-[14px] font-bold text-[#194D36]">Documentos vinculados</h3><div className="space-y-2">
+            {linkedDocuments.map((document) => <div key={document.id} className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[#194D36]/10 bg-[#F5F9F6]/60 p-3"><div className="min-w-0"><FileName name={document.filename || document.name} className="font-semibold text-[#194D36]" /><p className="mt-0.5 truncate font-mono text-[11px] text-[#58645D]">{document.name} · {fmtSize(document.size)}</p></div><LinkedDocumentDownload companyId={companyId} document={document} /></div>)}
+          </div></section>}
 
           {fields.length > 0 && <section><h3 className="mb-3 text-[14px] font-bold text-[#194D36]">Informações do {def.label.toLowerCase()}</h3><dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
             {fields.map((field) => <div key={field.key} className="min-w-0 border-b border-[#194D36]/8 pb-3"><dt className="eyebrow">{field.label}</dt><dd className="mt-1 break-words text-[13.5px] leading-relaxed text-[#194D36]">{reportValue(field, data[field.key])}</dd></div>)}
