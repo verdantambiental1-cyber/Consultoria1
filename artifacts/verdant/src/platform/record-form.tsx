@@ -13,6 +13,31 @@ import { DocMulti, DocSelect, Field, FileName, NativeSelect, Pill, RecordMulti, 
 type Data = Record<string, unknown>;
 interface State { title: string; description: string; status: string; unitId: string; responsible: string; dueDate: string; parentId: string; documentId: string; relatedIds: string[]; data: Data }
 
+const dmrQuarterNumber = (value: unknown) => ({ "1T": 1, "2T": 2, "3T": 3, "4T": 4 }[String(value)] ?? 1);
+const dmrQuarterLabel = (quarter: number) => `${quarter}T`;
+const dmrProfileLabel = (value: unknown) => ({ gerador: "Gerador", transportador: "Transportador", destinador: "Destinador" }[String(value)] ?? "Gerador");
+function nextDmrDefaults(data: Data) {
+  const currentQuarter = dmrQuarterNumber(data.quarter);
+  const currentYear = Number(data.year) || new Date().getFullYear();
+  const nextQuarter = currentQuarter === 4 ? 1 : currentQuarter + 1;
+  const nextYear = currentQuarter === 4 ? currentYear + 1 : currentYear;
+  const startMonth = (nextQuarter - 1) * 3 + 1;
+  const endMonth = nextQuarter * 3;
+  const periodStart = `${nextYear}-${String(startMonth).padStart(2, "0")}-01`;
+  const periodEnd = new Date(Date.UTC(nextYear, endMonth, 0)).toISOString().slice(0, 10);
+  const deadlineMonth = endMonth === 12 ? 1 : endMonth + 1;
+  const deadlineYear = endMonth === 12 ? nextYear + 1 : nextYear;
+  const dueDate = new Date(Date.UTC(deadlineYear, deadlineMonth, 0)).toISOString().slice(0, 10);
+  const quarter = dmrQuarterLabel(nextQuarter);
+  const profile = String(data.profile || "gerador");
+  return {
+    title: `DMR ${quarter} de ${nextYear} — ${dmrProfileLabel(profile)}`,
+    status: "nao_iniciada",
+    dueDate,
+    data: { system: data.system || "SINIR", profile, quarter, year: nextYear, periodStart, periodEnd, measureUnit: data.measureUnit || "kg", noMovement: false, humanReviewed: false },
+  };
+}
+
 const fromRecord = (r: ControlRecord | null | undefined, kind: Kind, unitId: string | null): State => ({
   title: r?.title ?? "", description: r?.description ?? "", status: r?.status ?? KINDS[kind].statuses[0]?.value ?? "",
   unitId: r?.unitId ?? unitId ?? "", responsible: r?.responsible ?? "", dueDate: r?.dueDate?.slice(0, 10) ?? "",
@@ -86,7 +111,7 @@ export function RecordDialog({ kind, record, open, onOpenChange, defaults }: { k
       responsible: s.responsible, dueDate: s.dueDate || null, parentId: s.parentId || null, documentId: s.documentId || null,
       relatedIds: s.relatedIds, data: s.data,
     };
-    const done = { onSuccess: () => { invalidateCompany(qc, companyId); toast({ title: record ? `${def.label} atualizado(a)` : `${def.label} cadastrado(a)` }); onOpenChange(false); }, onError: (x: unknown) => setErr(errMsg(x)) };
+    const done = { onSuccess: () => { invalidateCompany(qc, companyId); if (kind === "dmr" && !record) { const next = nextDmrDefaults(s.data); setS({ ...fromRecord(null, kind, unitId), title: next.title, status: next.status, dueDate: next.dueDate, data: next.data }); setErr(null); toast({ title: "DMR cadastrada", description: "A próxima DMR já foi preparada com o período e o prazo corretos." }); } else { toast({ title: record ? `${def.label} atualizado(a)` : `${def.label} cadastrado(a)` }); onOpenChange(false); } }, onError: (x: unknown) => setErr(errMsg(x)) };
     if (record) update.mutate({ companyId, id: record.id, data: payload }, done); else create.mutate({ companyId, data: payload }, done);
   };
 
